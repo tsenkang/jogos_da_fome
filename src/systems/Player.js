@@ -11,12 +11,15 @@ const clamp = THREE.MathUtils.clamp;
 const WALK_NATURAL = 1.5, RUN_NATURAL = 4.6;
 /** Golpes: clipe, dano, instantes do clipe (0..1) em que o golpe acerta, alcance (m) e reação de quem apanha. */
 export const ATTACKS = {
-  punch: { dmg: 10, hits: [0.3, 0.62], reach: 1.9, react: 'hitFace', speed: 1.35 },
-  elbow: { dmg: 16, hits: [0.42], reach: 1.6, react: 'hitHead', speed: 1.3 },
+  // reacts: reações possíveis de quem apanha, uma lista por golpe (sorteia uma, coerente com o golpe).
+  punch: { dmg: 10, hits: [0.3, 0.62], reach: 1.9, reacts: [['hitFace', 'takePunch'], ['takePunch', 'hitBody', 'hitFace']], speed: 1.35 },
+  elbow: { dmg: 16, hits: [0.42], reach: 1.6, reacts: [['hitHead', 'hitHead', 'hitBody']], speed: 1.3 },
 };
-const ONESHOTS = ['punch', 'elbow', 'hitBody', 'hitHead', 'hitFace'];
+const ONESHOTS = ['punch', 'elbow', 'hitBody', 'hitHead', 'hitFace', 'takePunch'];
 /** Parado: de vez em quando olha em volta (nervoso) ou por cima do ombro. */
 const LOOKS = ['look1', 'look2'];
+/** Clipes longos demais: a reação termina antes (o personagem já voltou à posição de luta). */
+const MAX_DUR = { takePunch: 1.6 };
 
 /**
  * Jogador: modelo Y Bot (FBX do Mixamo, sem animações embutidas → andar, correr, pular,
@@ -55,6 +58,7 @@ export class Player {
     this.react = null; // reação a um golpe { name, t, dur }
     this.limp = false; // caído por golpe (sem convulsão)
     this.bridges = null;
+    this.turnTo = null; // direção para onde o corpo gira durante golpes e reações
   }
 
   /** Chão sob (x, z): o terreno, ou o tabuleiro de uma ponte quando o corpo está em cima dela. */
@@ -137,7 +141,7 @@ export class Player {
     const a = this.actions?.[name];
     if (!a) return null;
     a.reset(); a.timeScale = speed; a.play();
-    return { name, t: 0, dur: a.getClip().duration / speed };
+    return { name, t: 0, dur: Math.min(a.getClip().duration / speed, MAX_DUR[name] ?? Infinity) };
   }
 
   /** Começa um soco ('punch') ou cotovelada ('elbow'). `aimYaw` vira o corpo para o alvo. */
@@ -146,7 +150,7 @@ export class Player {
     if (!spec || this.busy || this.stun > 0 || this.frozen || !this.alive || this.swimming || !this.onGround || !this.mixer) return false;
     const st = this.startOneShot(kind, spec.speed);
     if (!st) return false;
-    if (aimYaw !== null) this.yaw = aimYaw;
+    if (aimYaw !== null) this.turnTo = aimYaw; // gira aos poucos, sem estalo
     this.attack = { ...st, next: 0 };
     return true;
   }
@@ -174,7 +178,7 @@ export class Player {
       while (a.next < spec.hits.length && a.t >= spec.hits[a.next] * a.dur) {
         a.next++;
         const target = this.nearestEnemy(spec.reach, Math.cos(1.15)); // cone de ~66° para cada lado
-        if (target) target.receiveHit(this, spec.dmg * (a.next > 1 ? 0.8 : 1), spec.react);
+        if (target) target.receiveHit(this, spec.dmg * (a.next > 1 ? 0.8 : 1), spec.reacts[Math.min(a.next - 1, spec.reacts.length - 1)]);
       }
       if (a.t >= a.dur) this.attack = null;
     }
@@ -183,16 +187,20 @@ export class Player {
   }
 
   /** Levou um golpe: dano, empurrão, vira para quem bateu e toca a reação. */
-  receiveHit(attacker, dmg, reactName = 'hitBody') {
+  receiveHit(attacker, dmg, pool = ['hitBody']) {
     if (!this.alive) return;
     this.audio?.hit();
     const dx = attacker.pos.x - this.pos.x, dz = attacker.pos.z - this.pos.z, d = Math.hypot(dx, dz) || 1;
     this.hurt(dmg, 'combat');
     if (!this.alive || this.stun > 0) return;
     this.attack = null;
-    this.yaw = Math.atan2(dx, dz); // as reações do Mixamo são de quem apanha de frente
-    this.vel.x -= (dx / d) * 3.2; this.vel.z -= (dz / d) * 3.2;
-    this.react = this.startOneShot(reactName, 1.2) ?? null;
+    this.turnTo = Math.atan2(dx, dz); // as reações do Mixamo são de quem apanha de frente: gira aos poucos
+    this.vel.x -= (dx / d) * 2.4; this.vel.z -= (dz / d) * 2.4;
+    // Sorteia a reação (sem repetir a última, quando há escolha).
+    const opts = pool.filter((n) => this.actions?.[n] && n !== this.lastReact);
+    const name = (opts.length ? opts : pool.filter((n) => this.actions?.[n]))[Math.floor(Math.random() * (opts.length || pool.length))] ?? 'hitBody';
+    this.lastReact = name;
+    this.react = this.startOneShot(name, 1.1) ?? null;
   }
 
   spawn(x, z, yaw = this.yaw) {
@@ -310,7 +318,11 @@ export class Player {
     }
 
     this.speedNow = Math.hypot(this.vel.x, this.vel.z);
-    if (moving) this.yaw = lerpAngle(this.yaw, Math.atan2(wantX, wantZ), 1 - Math.exp(-14 * dt));
+    if (moving) { this.yaw = lerpAngle(this.yaw, Math.atan2(wantX, wantZ), 1 - Math.exp(-14 * dt)); this.turnTo = null; }
+    else if (this.turnTo !== null) {
+      this.yaw = lerpAngle(this.yaw, this.turnTo, 1 - Math.exp(-11 * dt));
+      if (Math.abs(((this.turnTo - this.yaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI) < 0.02) this.turnTo = null;
+    }
     this.updateCombat(dt);
     this.animate(dt, moving, stunned);
 
@@ -423,7 +435,7 @@ export class Player {
         tgt.idle = fadeOut ? still : 0;
       } else tgt.idle = still;
     }
-    const k = 1 - Math.exp(-dt * (one ? 22 : 9));
+    const k = 1 - Math.exp(-dt * (one ? 13 : 8));
     for (const n in W) { w[n] += ((tgt[n] ?? 0) - w[n]) * k; W[n].setEffectiveWeight(w[n]); }
     W.walk.timeScale = clamp(spd / WALK_NATURAL, 0.5, 2.2);
     W.run.timeScale = clamp(spd / RUN_NATURAL, 0.6, 1.8);
