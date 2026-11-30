@@ -12,6 +12,8 @@ export class Hud {
     this.biomeEl = this.el('biome');
     this.mini = this.el('minimap');
     this.mctx = this.mini.getContext('2d');
+    this.hurtEl = this.el('hurt');
+    this.hurtV = 0;
     this.flashV = 0;
     this.msgT = 0;
     this.lastBiome = -1;
@@ -27,6 +29,8 @@ export class Hud {
   lockFailed() { this.el('click').textContent = 'Arraste com o mouse para girar a câmera · clique = soco · botão direito = cotovelada'; }
   setLocked(locked) { this.el('click').style.display = locked ? 'none' : ''; }
   setHealth(f) { this.fill.style.width = `${Math.max(0, f) * 100}%`; }
+  /** Vinheta vermelha quando você apanha. */
+  damage(v = 1) { this.hurtV = Math.min(1, Math.max(this.hurtV, 0.45 * v)); }
   flash(v) { this.flashV = Math.max(this.flashV, v); }
   /** Texto grande no meio (contagem regressiva). Vazio esconde. */
   count(t) { const e = this.el('count'); e.textContent = t; e.style.opacity = t ? 1 : 0; }
@@ -34,6 +38,7 @@ export class Hud {
 
   update(dt) {
     if (this.flashV > 0) { this.flashV = Math.max(0, this.flashV - dt * 2.2); this.flashEl.style.opacity = this.flashV; }
+    if (this.hurtV > 0) { this.hurtV = Math.max(0, this.hurtV - dt * 1.6); this.hurtEl.style.opacity = this.hurtV; }
     if (this.msgT > 0) { this.msgT -= dt; this.msgEl.style.opacity = this.msgT > 0 ? Math.min(1, this.msgT * 3) : 0; }
   }
 

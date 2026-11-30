@@ -13,6 +13,7 @@ import { AudioFx } from './systems/AudioFx.js';
 import { Player } from './systems/Player.js';
 import { Hud } from './ui/Hud.js';
 import { Bot } from './systems/Bot.js';
+import { CombatFx } from './systems/CombatFx.js';
 import { Bridges } from './world/Bridges.js';
 import { loadTreeModels, loadGrassModels } from './world/TreeModels.js';
 import { Grass } from './world/Grass.js';
@@ -88,6 +89,8 @@ const bs = corn.starts[(corn.starts.indexOf(start) + 3) % corn.starts.length];
 bot.spawn(bs.x, bs.z, bs.yaw);
 bot.p.frozen = true; // o bot também espera o canhão
 player.fighters = bot.p.fighters = [player, bot.p];
+const combat = new CombatFx(scene, audio, hud, () => player);
+player.combat = bot.p.combat = combat;
 player.bridges = bot.p.bridges = bridges;
 
 hud.buildMinimap(terrain);
@@ -95,8 +98,8 @@ hud.setProgress(1);
 hud.hideLoading();
 
 // ---------------- Controles ----------------
-const input = { fwd: false, back: false, left: false, right: false, sprint: false, jump: false };
-const keys = { KeyW: 'fwd', ArrowUp: 'fwd', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', ShiftLeft: 'sprint', ShiftRight: 'sprint', Space: 'jump' };
+const input = { fwd: false, back: false, left: false, right: false, sprint: false, jump: false, guard: false };
+const keys = { KeyW: 'fwd', ArrowUp: 'fwd', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', ShiftLeft: 'sprint', ShiftRight: 'sprint', Space: 'jump', KeyQ: 'guard' };
 addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.code === 'KeyF') attack('punch');
@@ -157,8 +160,9 @@ function frame() {
     if (countdown <= 0) startGames();
     else if (shown !== lastShown) { lastShown = shown; hud.count(String(shown)); audio.beep(shown === 1); }
   }
-  player.update(dt, input, camYaw);
-  bot.update(dt, player);
+  const cdt = dt * combat.timeScale(); // hit-stop: o tempo quase para por um instante quando um golpe acerta
+  player.update(cdt, input, camYaw);
+  bot.update(cdt, player);
   // Os lutadores não se atravessam.
   { const dx = bot.p.pos.x - player.pos.x, dz = bot.p.pos.z - player.pos.z, d = Math.hypot(dx, dz);
     if (d < 0.85 && d > 1e-4 && bot.p.alive && player.alive) { const k = (0.85 - d) / 2 / d; player.pos.x -= dx * k; player.pos.z -= dz * k; bot.p.pos.x += dx * k; bot.p.pos.z += dz * k; } }
@@ -170,6 +174,7 @@ function frame() {
   camPos.set(camTarget.x + Math.sin(camYaw) * cp * camDist, camTarget.y + sp * camDist, camTarget.z + Math.cos(camYaw) * cp * camDist);
   const minY = terrain.heightAt(camPos.x, camPos.z) + 0.5;
   if (camPos.y < minY) camPos.y = minY;
+  if (combat.shake > 0) { camPos.x += (Math.random() - 0.5) * combat.shake; camPos.y += (Math.random() - 0.5) * combat.shake; camPos.z += (Math.random() - 0.5) * combat.shake; }
   if (player.stun > 0 && player.stunAge < 0.5) { const s = 0.18 * (1 - player.stunAge / 0.5); camPos.x += (Math.random() - 0.5) * s; camPos.y += (Math.random() - 0.5) * s; }
   camera.position.copy(camPos);
   camera.lookAt(camTarget);
@@ -177,6 +182,7 @@ function frame() {
   terrain.weightsAt(player.pos.x, player.pos.z, w);
   env.update(player.pos, w, dt);
   water.update(t, waterEnv, camera);
+  combat.update(dt);
   vegetation.update(player.pos);
   grass.update(player.pos, t);
   let bi = 0; for (let i = 1; i < w.length; i++) if (w[i] > w[bi]) bi = i;

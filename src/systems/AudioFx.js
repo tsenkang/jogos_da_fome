@@ -79,7 +79,7 @@ export class AudioFx {
   }
 
   /** Pancada de soco: ruído abafado + "tum" grave. */
-  hit() {
+  hit(strength = 1) {
     const ctx = this.ctx;
     if (!ctx) return;
     const t = ctx.currentTime;
@@ -88,8 +88,29 @@ export class AudioFx {
     const g = ctx.createGain(); g.gain.setValueAtTime(0.7, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
     src.connect(lp).connect(g).connect(ctx.destination); src.start(t); src.stop(t + 0.16);
     const o = ctx.createOscillator(); o.type = 'sine';
-    o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.14);
-    const og = ctx.createGain(); og.gain.setValueAtTime(0.7, t); og.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
-    o.connect(og).connect(ctx.destination); o.start(t); o.stop(t + 0.2);
+    o.frequency.setValueAtTime((130 - 20 * (strength - 1)) * (0.9 + Math.random() * 0.2), t); o.frequency.exponentialRampToValueAtTime(40, t + 0.16);
+    const og = ctx.createGain(); og.gain.setValueAtTime(0.6 * strength, t); og.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+    o.connect(og).connect(ctx.destination); o.start(t); o.stop(t + 0.22);
+  }
+
+  /** Soco no ar (antes de acertar): sopro curto. */
+  whoosh(strength = 1) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime, src = ctx.createBufferSource(); src.buffer = this.noiseBuf;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.2;
+    bp.frequency.setValueAtTime(500, t); bp.frequency.exponentialRampToValueAtTime(1800 * strength, t + 0.16);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.22, t + 0.07); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+    src.connect(bp).connect(g).connect(ctx.destination); src.start(t); src.stop(t + 0.22);
+  }
+
+  /** Golpe bloqueado: pancada seca e mais aguda. */
+  block(strength = 1) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime, o = ctx.createOscillator(); o.type = 'triangle';
+    o.frequency.setValueAtTime(260, t); o.frequency.exponentialRampToValueAtTime(110, t + 0.09);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.5 * Math.min(1.4, strength), t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+    o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + 0.14);
   }
 }

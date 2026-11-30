@@ -7,13 +7,20 @@ import { ARENA } from '../config/arena.js';
 
 const tmpQ = new THREE.Quaternion(), tmpQ2 = new THREE.Quaternion(), tmpQ3 = new THREE.Quaternion(), AX = new THREE.Vector3(1, 0, 0), AZ = new THREE.Vector3(0, 0, 1);
 const clamp = THREE.MathUtils.clamp;
+const tmpV = new THREE.Vector3();
 // Velocidade (m/s) em que cada clipe do Mixamo foi gravado: serve para não deslizar os pés.
 const WALK_NATURAL = 1.5, RUN_NATURAL = 4.6;
 /** Golpes: clipe, dano, instantes do clipe (0..1) em que o golpe acerta, alcance (m) e reação de quem apanha. */
 export const ATTACKS = {
-  // reacts: reações possíveis de quem apanha, uma lista por golpe (sorteia uma, coerente com o golpe).
-  punch: { dmg: 10, hits: [0.3, 0.62], reach: 1.9, reacts: [['hitFace', 'takePunch'], ['takePunch', 'hitBody', 'hitFace']], speed: 1.35, cooldown: 0.6 },
-  elbow: { dmg: 16, hits: [0.42], reach: 1.6, reacts: [['hitHead', 'hitHead', 'hitBody']], speed: 1.3, cooldown: 0.9 },
+  // windows: trechos do clipe (0..1) em que o punho/cotovelo está em jogo — o golpe só acerta se a mão
+  // (ou o antebraço) realmente encostar no corpo do alvo nesse trecho. bones: o que bate.
+  punch: { dmg: 9, windows: [[0.2, 0.44], [0.52, 0.78]], bones: ['RightHand', 'LeftHand'], close: 0.95, reach: 1.9, speed: 1.35, cooldown: 0.6, strength: 1 },
+  elbow: { dmg: 15, windows: [[0.3, 0.6]], bones: ['RightForeArm', 'LeftForeArm', 'RightHand', 'LeftHand'], close: 0.75, reach: 1.6, speed: 1.3, cooldown: 0.9, strength: 1.5 },
+};
+/** Reações por golpe e altura do impacto (cabeça / corpo): coerentes com onde o golpe pegou. */
+const REACTS = {
+  punch: { head: ['hitFace', 'takePunch'], body: ['hitBody', 'takePunch'] },
+  elbow: { head: ['hitHead', 'hitFace'], body: ['hitBody'] },
 };
 const ONESHOTS = ['punch', 'elbow', 'hitBody', 'hitHead', 'hitFace', 'takePunch'];
 /** Parado: de vez em quando olha em volta (nervoso) ou por cima do ombro. */
@@ -58,6 +65,9 @@ export class Player {
     this.react = null; // reação a um golpe { name, t, dur }
     this.limp = false; // caído por golpe (sem convulsão)
     this.bridges = null;
+    this.guardWant = false; this.guardW = 0; this.guardBreak = 0; // guarda (bloqueio)
+    this.combat = null; // efeitos do combate (som, partículas, hit-stop)
+    this.dmgMul = 1; // multiplicador do dano que causa (o bot de teste bate mais fraco)
     this.attackCool = 0; // espera (s) até poder bater de novo
     this.turnTo = null; // direção para onde o corpo gira durante golpes e reações
   }
@@ -152,7 +162,8 @@ export class Player {
     const st = this.startOneShot(kind, spec.speed);
     if (!st) return false;
     if (aimYaw !== null) this.turnTo = aimYaw; // gira aos poucos, sem estalo
-    this.attack = { ...st, next: 0 };
+    this.attack = { ...st, landed: [] };
+    this.audio?.whoosh?.(spec.strength);
     return true;
   }
 
@@ -170,38 +181,95 @@ export class Player {
     return best;
   }
 
-  /** Avança golpe/reação e aplica o dano nos instantes certos. */
+  /** O ponto toca o corpo (uma cápsula do pé à cabeça)? */
+  hitTest(p, r = 0.18) {
+    const x = this.pos.x, z = this.pos.z, y0 = this.pos.y + 0.2, y1 = this.pos.y + 1.65;
+    const y = Math.max(y0, Math.min(y1, p.y));
+    return Math.hypot(p.x - x, p.y - y, p.z - z) <= 0.36 + r;
+  }
+
+  /** Avança golpe/reação: o golpe acerta quando a mão/cotovelo encosta no corpo do alvo (ou erra). */
   updateCombat(dt) {
     const a = this.attack;
     if (a) {
       a.t += dt;
-      const spec = ATTACKS[a.name];
-      while (a.next < spec.hits.length && a.t >= spec.hits[a.next] * a.dur) {
-        a.next++;
-        const target = this.nearestEnemy(spec.reach, Math.cos(1.15)); // cone de ~66° para cada lado
-        if (target) target.receiveHit(this, spec.dmg * (a.next > 1 ? 0.8 : 1), spec.reacts[Math.min(a.next - 1, spec.reacts.length - 1)]);
+      const spec = ATTACKS[a.name], f = a.t / a.dur;
+      // Passo à frente no começo do golpe: o personagem se projeta no alvo (os clipes só esticam ~0,6 m).
+      if (f < 0.38) {
+        const near = this.nearestEnemy(2.8);
+        if (near) {
+          const dx = near.pos.x - this.pos.x, dz = near.pos.z - this.pos.z, d = Math.hypot(dx, dz);
+          if (d > spec.close) { const k = Math.min(2.6 * dt, d - spec.close) / d; this.pos.x += dx * k; this.pos.z += dz * k; }
+        }
       }
+      spec.windows.forEach(([w0, w1], wi) => {
+        if (a.landed[wi] || f < w0 || f > w1) return;
+        this.root.updateMatrixWorld(true);
+        for (const bn of spec.bones) {
+          const b = this.bones[bn];
+          if (!b) continue;
+          b.getWorldPosition(tmpV);
+          for (const t of this.fighters) {
+            if (t === this || !t.alive || !t.hitTest(tmpV)) continue;
+            a.landed[wi] = true;
+            const head = tmpV.y - t.pos.y > 1.4;
+            t.receiveHit(this, spec.dmg * this.dmgMul * (wi > 0 ? 0.85 : 1), { weapon: a.name, head, point: tmpV.clone(), strength: spec.strength });
+            return;
+          }
+        }
+      });
       if (a.t >= a.dur) { this.attack = null; this.attackCool = spec.cooldown; }
     }
     if (this.attackCool > 0) this.attackCool -= dt;
+    // Guarda: sobe e desce aos poucos; só com o corpo livre.
+    const canGuard = this.guardWant && this.onGround && !this.busy && this.stun <= 0 && this.alive && !this.swimming && this.guardBreak <= 0 && !this.frozen;
+    this.guardW += ((canGuard ? 1 : 0) - this.guardW) * (1 - Math.exp(-12 * dt));
+    if (this.guardBreak > 0) this.guardBreak -= dt;
     const r = this.react;
     if (r) { r.t += dt; if (r.t >= r.dur) this.react = null; }
   }
 
-  /** Levou um golpe: dano, empurrão, vira para quem bateu e toca a reação. */
-  receiveHit(attacker, dmg, pool = ['hitBody']) {
+  /** Levou um golpe: bloqueio, dano, empurrão, reação coerente com o golpe, e queda em combo/golpe forte. */
+  receiveHit(attacker, dmg, info = {}) {
     if (!this.alive) return;
-    this.audio?.hit();
+    const { weapon = 'punch', head = false, point = null, strength = 1 } = info;
     const dx = attacker.pos.x - this.pos.x, dz = attacker.pos.z - this.pos.z, d = Math.hypot(dx, dz) || 1;
+    const heavy = strength > 1.2;
+    // Bloqueio: guarda erguida e golpe vindo de frente.
+    const front = (Math.sin(this.yaw) * dx + Math.cos(this.yaw) * dz) / d > 0.3;
+    if (this.guardW > 0.6 && front && this.stun <= 0) {
+      this.hurt(dmg * (heavy ? 0.5 : 0.2), 'combat');
+      this.vel.x -= (dx / d) * (heavy ? 3.2 : 1.6); this.vel.z -= (dz / d) * (heavy ? 3.2 : 1.6);
+      this.combat?.hit({ point, strength, victim: this, attacker, blocked: true });
+      if (heavy && this.alive) { // golpe forte quebra a guarda
+        this.guardBreak = 1.6; this.guardW = 0;
+        this.turnTo = Math.atan2(dx, dz);
+        this.react = this.startOneShot('hitBody', 1.15) ?? null;
+      }
+      return;
+    }
     this.hurt(dmg, 'combat');
+    this.combat?.hit({ point, strength, victim: this, attacker, blocked: false, head });
     if (!this.alive || this.stun > 0) return;
     if (this.attack) this.attackCool = 0.35; // golpe cortado por uma pancada: espera curta
     this.attack = null;
+    this.guardW = 0;
     this.turnTo = Math.atan2(dx, dz); // as reações do Mixamo são de quem apanha de frente: gira aos poucos
-    this.vel.x -= (dx / d) * 2.4; this.vel.z -= (dz / d) * 2.4;
-    // Sorteia a reação (sem repetir a última, quando há escolha).
+    this.vel.x -= (dx / d) * 2.4 * strength; this.vel.z -= (dz / d) * 2.4 * strength;
+    // Combo ou golpe forte com pouca vida: cai (fica no chão um instante) em vez de só reagir.
+    const now = performance.now() / 1000;
+    this.hitLog = (this.hitLog ?? []).filter((t) => now - t < 2.6); this.hitLog.push(now);
+    if (this.hitLog.length >= 3 || (heavy && (this.health <= 35 || Math.random() < 0.15))) {
+      this.hitLog.length = 0;
+      this.stun = 1.25; this.stunAge = 0; this.limp = true; this.react = null;
+      this.vel.x -= (dx / d) * 2.2; this.vel.z -= (dz / d) * 2.2;
+      return;
+    }
+    // Reação: sorteia entre as que combinam com o golpe e a altura (sem repetir a última).
+    const pool = (REACTS[weapon] ?? REACTS.punch)[head ? 'head' : 'body'];
     const opts = pool.filter((n) => this.actions?.[n] && n !== this.lastReact);
-    const name = (opts.length ? opts : pool.filter((n) => this.actions?.[n]))[Math.floor(Math.random() * (opts.length || pool.length))] ?? 'hitBody';
+    const list = opts.length ? opts : pool.filter((n) => this.actions?.[n]);
+    const name = list[Math.floor(Math.random() * list.length)] ?? 'hitBody';
     this.lastReact = name;
     this.react = this.startOneShot(name, 1.1) ?? null;
   }
@@ -242,6 +310,7 @@ export class Player {
     const t = this.terrain;
     const stunned = this.stun > 0;
     if (stunned) { this.stun -= dt; this.stunAge += dt; }
+    if (this.stun <= 0 && this.deadT <= 0) this.limp = false;
 
     // --- Intenção de movimento (relativa à câmera) ---
     const ix = (input.right ? 1 : 0) - (input.left ? 1 : 0);
@@ -258,11 +327,12 @@ export class Player {
       wantZ = (-ix * sin + iz * cos) / l;
       moving = true;
     }
+    this.guardWant = !!input.guard;
     const ground = this.groundAt(this.pos.x, this.pos.z);
     const depth = WORLD.waterLevel - ground;
     this.swimming = depth > 0.9 && this.pos.y <= WORLD.waterLevel + 0.1;
 
-    let speed = PLAYER.walkSpeed * (input.sprint ? PLAYER.sprintMultiplier : 1);
+    let speed = PLAYER.walkSpeed * (input.sprint && this.guardW < 0.3 ? PLAYER.sprintMultiplier : 1) * (1 - 0.5 * this.guardW);
     if (this.swimming) speed = PLAYER.swimSpeed * (input.sprint ? 1.4 : 1);
     else if (depth > 0.3) speed *= 0.7; // vau
     const accel = this.onGround || this.swimming ? 32 : 6;
@@ -445,11 +515,26 @@ export class Player {
     this.mixer.update(dt);
   }
 
+  /** Guarda: antebraços erguidos na frente do rosto, misturados por cima do clipe conforme `guardW`. */
+  applyGuard() {
+    const B = this.bones, w = this.guardW;
+    const set = (n, pitch, roll) => {
+      if (!B[n]) return;
+      const keep = B[n].quaternion.clone();
+      this.pose(n, pitch, roll);
+      const g = B[n].quaternion.clone();
+      B[n].quaternion.copy(keep).slerp(g, w);
+    };
+    this.pivot.updateMatrixWorld(true);
+    set('LeftArm', -0.7, -1.38); set('LeftForeArm', -2.3, 0);
+    set('RightArm', -0.7, 1.38); set('RightForeArm', -2.3, 0);
+  }
+
   /** Calcula a pose do quadro. Devolve 'clip' (animações do Mixamo) ou 'proc' (feita por código). */
   poseStep(dt) {
     const B = this.bones;
     const spd = this.speedNow;
-    if (this.mixer && this.lie < 0.05 && this.onGround && !this.swimming) { this.updateClips(dt, spd); return 'clip'; }
+    if (this.mixer && this.lie < 0.05 && this.onGround && !this.swimming) { this.updateClips(dt, spd); if (this.guardW > 0.02) this.applyGuard(); return 'clip'; }
     if (this.mixer) { // no ar, nadando ou caído: pose procedural; os clipes voltam do parado
       for (const n in this.w) { this.w[n] = n === 'idle' ? 1 : 0; this.actions[n].setEffectiveWeight(this.w[n]); }
       this.look = null; this.idleT = 0;
