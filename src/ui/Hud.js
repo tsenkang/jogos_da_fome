@@ -28,6 +28,10 @@ export class Hud {
   /** Sem captura do mouse: arrasta para girar a câmera e o clique vira soco. */
   lockFailed() { this.el('click').textContent = 'Arraste com o mouse para girar a câmera · clique = soco · botão direito = cotovelada'; }
   setLocked(locked) { this.el('click').style.display = locked ? 'none' : ''; }
+  setStamina(f, tired = false) { const e = this.el('staminafill'); e.style.width = `${Math.max(0, f) * 100}%`; e.style.background = tired ? '#d33a2c' : f < 0.25 ? '#e0803a' : '#7fd0e8'; }
+  setWeapon(label) { const e = this.el('weapon'); e.textContent = label ? `ARMA: ${label}  ·  G solta` : ''; }
+  /** Tela cinza com "VOCÊ MORREU" quando o jogador cai. */
+  dead(on) { document.getElementById('game').style.filter = on ? 'grayscale(1) brightness(.75)' : ''; }
   setHealth(f) { this.fill.style.width = `${Math.max(0, f) * 100}%`; }
   /** Vinheta vermelha quando você apanha. */
   damage(v = 1) { this.hurtV = Math.min(1, Math.max(this.hurtV, 0.45 * v)); }

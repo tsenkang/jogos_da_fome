@@ -15,6 +15,9 @@
   #health .label { font-size: 12px; letter-spacing: .08em; opacity: .85; margin-bottom: 4px; text-shadow: 0 1px 3px #000; }
   #health .track { height: 12px; background: rgba(0,0,0,.5); border: 1px solid rgba(255,255,255,.35); border-radius: 6px; overflow: hidden; }
   #health .fill { height: 100%; width: 100%; background: linear-gradient(90deg, #c0392b, #e8b84a); transition: width .25s; }
+  #stamina { margin-top: 6px; height: 7px; background: rgba(0,0,0,.5); border: 1px solid rgba(255,255,255,.3); border-radius: 4px; overflow: hidden; }
+  #staminafill { height: 100%; width: 100%; background: #7fd0e8; transition: width .12s; }
+  #weapon { margin-top: 6px; font-size: 12px; letter-spacing: .06em; color: #ffd98a; text-shadow: 0 1px 3px #000; min-height: 14px; }
   #help { position: absolute; left: 16px; top: 14px; font-size: 12px; line-height: 1.55; opacity: .8; text-shadow: 0 1px 3px #000; }
   #minimap { position: absolute; right: 14px; top: 14px; width: 190px; height: 190px; border-radius: 50%; border: 2px solid rgba(255,255,255,.55); box-shadow: 0 2px 10px #0008; }
   #biome { position: absolute; right: 14px; top: 212px; width: 194px; text-align: center; font-size: 12px; text-shadow: 0 1px 3px #000; opacity: .9; }
@@ -35,10 +38,10 @@
   <div id="prompt"></div>
   <div id="count"></div>
   <div id="msg">⚡ CAMPO DE FORÇA</div>
-  <div id="help"><b>Clique</b> para jogar · <b>WASD</b> anda · <b>Shift</b> corre · <b>Espaço</b> pula · <b>Mouse</b> câmera · <b>Roda</b> zoom<br><b>Botão esquerdo / F</b> soco · <b>Botão direito / E</b> cotovelada · <b>U</b> / botão do meio uppercut · <b>V</b> chute (empurra) · <b>Q</b> (segurar) guarda · <b>R</b> finalizar (inimigo com pouca vida) · <b>B</b> bot luta / vira boneco</div>
+  <div id="help"><b>Clique</b> para jogar · <b>WASD</b> anda · <b>Shift</b> corre · <b>Espaço</b> pula · <b>Mouse</b> câmera · <b>Roda</b> zoom<br><b>Botão esquerdo / F</b> soco · <b>Botão direito / E</b> cotovelada · <b>U</b> / botão do meio uppercut · <b>V</b> chute (empurra) · <b>Q</b> (segurar) guarda · <b>R</b> finalizar (inimigo com pouca vida) · <b>T</b> pegar arma · <b>G</b> soltar · <b>B</b> bot luta / vira boneco</div>
   <canvas id="minimap" width="380" height="380"></canvas>
   <div id="biome"></div>
-  <div id="health"><div class="label">VIDA</div><div class="track"><div class="fill" id="healthfill"></div></div></div>
+  <div id="health"><div class="label">VIDA</div><div class="track"><div class="fill" id="healthfill"></div></div><div id="stamina"><div id="staminafill"></div></div><div id="weapon"></div></div>
   <div id="click">Clique na tela para capturar o mouse</div>
 </div>
 <script type="module" src="/src/main.js"></script>

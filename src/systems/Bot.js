@@ -19,6 +19,8 @@ export class Bot {
     this.wanderT = 0;
     this.goal = new THREE.Vector3();
     this.input = { dir: null, sprint: false, jump: false, guard: false };
+    this.stuckT = 0; this.detourT = 0; this.detourSign = 1;
+    this.world = null; // { pickups, grab } — para o bot buscar armas
   }
 
   async load(url) {
@@ -61,7 +63,12 @@ export class Bot {
     if (p.alive && !p.frozen && p.stun <= 0 && !p.busy) {
       const dx = target.pos.x - p.pos.x, dz = target.pos.z - p.pos.z, d = Math.hypot(dx, dz);
       const to = d > 1e-3 ? { x: dx / d, z: dz / d } : { x: 0, z: 1 }, side = { x: -to.z * this.strafe, z: to.x * this.strafe };
-      if (this.hostile && target.alive && d < 35) {
+      // Sem arma e com uma por perto: vai pegar (a não ser que o jogador esteja colado nele).
+      const wp = !p.weapon && this.world ? this.world.pickups.nearest(p.pos.x, p.pos.z, 45) : null;
+      if (wp && this.hostile && (d > 4.5 || !target.alive)) {
+        const gx = wp.x - p.pos.x, gz = wp.z - p.pos.z, gd = Math.hypot(gx, gz);
+        if (gd < 1.8) this.world.grab(p); else { inp.dir = { x: gx, z: gz }; inp.sprint = gd > 8 && p.stamina > 30; }
+      } else if (this.hostile && target.alive && d < 35) {
         // Viu o jogador atacando de perto: depois de um instante de reação, às vezes se protege.
         const threat = target.attack && d < 2.6;
         if (threat && !this.sawThreat) { this.sawThreat = true; this.react = 0.18 + Math.random() * 0.2; this.willGuard = Math.random() < 0.55; }
@@ -82,7 +89,7 @@ export class Bot {
             if (this.cool <= 0 && d < 1.8) {
               const r = Math.random(), guarding = target.guardW > 0.6;
               // contra guarda: chute (empurra); senão mistura soco, uppercut e cotovelada
-              const kind = guarding && r < 0.6 ? 'kick' : r < 0.5 ? 'punch' : r < 0.68 ? 'uppercut' : r < 0.84 ? 'elbow' : 'kick';
+              const kind = p.weapon && r < 0.8 ? p.weapon.type : guarding && r < 0.6 ? 'kick' : r < 0.5 ? 'punch' : r < 0.68 ? 'uppercut' : r < 0.84 ? 'elbow' : 'kick';
               if (p.tryAttack(kind, Math.atan2(dx, dz))) {
                 this.combo--; this.cool = 0.15 + Math.random() * 0.25;
                 if (this.combo <= 0) { this.state = 'retreat'; this.stateT = 1.6 + Math.random() * 1.8; }
@@ -106,6 +113,15 @@ export class Bot {
         if (Math.hypot(gx, gz) > 1.5) inp.dir = { x: gx, z: gz };
         this.state = 'approach';
       }
+    }
+    // Preso numa parede/obstáculo (quer andar mas não sai do lugar): desvia de lado por um instante.
+    const moved = this.lastX === undefined ? 9 : Math.hypot(p.pos.x - this.lastX, p.pos.z - this.lastZ) / Math.max(dt, 1e-3);
+    this.lastX = p.pos.x; this.lastZ = p.pos.z;
+    if (inp.dir && moved < 0.5 && !p.busy && p.stun <= 0) this.stuckT += dt; else this.stuckT = Math.max(0, this.stuckT - dt * 2);
+    if (this.stuckT > 0.5 && this.detourT <= 0) { this.detourT = 1.1; this.detourSign = Math.random() < 0.5 ? 1 : -1; this.stuckT = 0; }
+    if (this.detourT > 0) {
+      this.detourT -= dt;
+      if (inp.dir) { const a = 1.3 * this.detourSign, c = Math.cos(a), sn = Math.sin(a); inp.dir = { x: inp.dir.x * c - inp.dir.z * sn, z: inp.dir.x * sn + inp.dir.z * c }; }
     }
     p.update(dt, inp, 0);
   }

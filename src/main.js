@@ -14,6 +14,7 @@ import { Player } from './systems/Player.js';
 import { Hud } from './ui/Hud.js';
 import { Bot } from './systems/Bot.js';
 import { CombatFx } from './systems/CombatFx.js';
+import { loadWeaponModels, WeaponPickups, WEAPONS } from './systems/Weapons.js';
 import { Bridges } from './world/Bridges.js';
 import { loadTreeModels, loadGrassModels } from './world/TreeModels.js';
 import { Grass } from './world/Grass.js';
@@ -89,6 +90,22 @@ const bs = corn.starts[(corn.starts.indexOf(start) + 3) % corn.starts.length];
 bot.spawn(bs.x, bs.z, bs.yaw);
 bot.p.frozen = true; // o bot também espera o canhão
 player.fighters = bot.p.fighters = [player, bot.p];
+// Armas (machado e tridente) espalhadas pela Cornucópia; quem morre larga a sua.
+const weaponModels = await loadWeaponModels();
+const pickups = new WeaponPickups(scene, weaponModels, terrain);
+for (const [type, x, z] of [['axe', -3, 11], ['trident', 3.5, 10.5], ['axe', -10, 17], ['trident', 10, 16], ['axe', 14, -6], ['trident', -14, -8]]) pickups.spawn(type, x, z);
+player.pickups = bot.p.pickups = pickups;
+function grab(who) { // pega a arma mais perto (larga a que estiver na mão)
+  const it = pickups.nearest(who.pos.x, who.pos.z, 2.3);
+  if (!it) return false;
+  const old = who.weapon?.type;
+  if (!who.equip(it.type, weaponModels)) return false;
+  pickups.take(it);
+  if (old) pickups.spawn(old, who.pos.x + 0.8, who.pos.z + 0.4);
+  audio.step?.('dirt', false);
+  return true;
+}
+bot.world = { pickups, grab };
 const combat = new CombatFx(scene, audio, hud, () => player);
 player.combat = bot.p.combat = combat;
 player.bridges = bot.p.bridges = bridges;
@@ -102,10 +119,12 @@ const input = { fwd: false, back: false, left: false, right: false, sprint: fals
 const keys = { KeyW: 'fwd', ArrowUp: 'fwd', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', ShiftLeft: 'sprint', ShiftRight: 'sprint', Space: 'jump', KeyQ: 'guard' };
 addEventListener('keydown', (e) => {
   if (e.repeat) return;
-  if (e.code === 'KeyF') attack('punch');
+  if (e.code === 'KeyF') attack(player.mainAttack);
   if (e.code === 'KeyE') attack('elbow');
   if (e.code === 'KeyU') attack('uppercut');
   if (e.code === 'KeyV') attack('kick');
+  if (e.code === 'KeyT') { audio.start(); grab(player); }
+  if (e.code === 'KeyG') player.dropWeapon();
   if (e.code === 'KeyR') { audio.start(); player.tryFinisher(); } // finalização: arremesso de ombro
   if (e.code === 'KeyB') { bot.hostile = !bot.hostile; hud.message(bot.hostile ? 'BOT: LUTA' : 'BOT: BONECO'); }
   const k = keys[e.code]; if (k) { input[k] = true; e.preventDefault(); } });
@@ -123,7 +142,7 @@ document.addEventListener('pointerlockerror', () => { lockFailed = true; hud.loc
 document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; hud.setLocked(locked); });
 canvas.addEventListener('mousedown', (e) => {
   dragging = true;
-  if (locked || lockFailed) attack(e.button === 2 ? 'elbow' : e.button === 1 ? 'uppercut' : 'punch'); // esquerdo = soco, direito = cotovelada, do meio = uppercut
+  if (locked || lockFailed) attack(e.button === 2 ? 'elbow' : e.button === 1 ? 'uppercut' : player.mainAttack); // esquerdo = soco, direito = cotovelada, do meio = uppercut
 });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 // Golpe do jogador: vira para o inimigo mais perto (mira assistida) ou para onde a câmera olha.
@@ -147,7 +166,7 @@ let countdown = 6;
 player.frozen = true;
 let lastShown = -1;
 const startGames = () => { countdown = 0; player.frozen = false; bot.p.frozen = false; hud.count('QUE OS JOGOS COMECEM!'); setTimeout(() => hud.count(''), 2200); audio.cannon(); };
-window.__game = { water, bot, startGames, corn, player, terrain, barrier, ARENA, THREE, camera, setCam: (y, p) => { camYaw = y; camPitch = p; }, input, scene, renderer };
+window.__game = { camDist: (d) => { camDist = d; }, pickups, weaponModels, grab, water, bot, startGames, corn, player, terrain, barrier, ARENA, THREE, camera, setCam: (y, p) => { camYaw = y; camPitch = p; }, input, scene, renderer };
 
 // ---------------- Laço principal ----------------
 let last = performance.now();
@@ -179,6 +198,7 @@ function frame() {
   if (camPos.y < minY) camPos.y = minY;
   if (combat.shake > 0) { camPos.x += (Math.random() - 0.5) * combat.shake; camPos.y += (Math.random() - 0.5) * combat.shake; camPos.z += (Math.random() - 0.5) * combat.shake; }
   if (player.stun > 0 && player.stunAge < 0.5) { const s = 0.18 * (1 - player.stunAge / 0.5); camPos.x += (Math.random() - 0.5) * s; camPos.y += (Math.random() - 0.5) * s; }
+  { const fovT = 65 + Math.min(10, Math.max(0, (player.speedNow - 3) * 3)); if (Math.abs(camera.fov - fovT) > 0.05) { camera.fov += (fovT - camera.fov) * 0.08; camera.updateProjectionMatrix(); } }
   camera.position.copy(camPos);
   camera.lookAt(camTarget);
 
@@ -186,7 +206,9 @@ function frame() {
   env.update(player.pos, w, dt);
   water.update(t, waterEnv, camera);
   combat.update(dt);
-  hud.prompt(player.finishTarget() ? 'R — FINALIZAR' : '');
+  { const pk = !player.finishTarget() && pickups.nearest(player.pos.x, player.pos.z, 2.3);
+    hud.prompt(player.finishTarget() ? 'R — FINALIZAR' : pk ? `T — PEGAR ${WEAPONS[pk.type].label}` : ''); }
+  pickups.update(dt);
   vegetation.update(player.pos);
   grass.update(player.pos, t);
   let bi = 0; for (let i = 1; i < w.length; i++) if (w[i] > w[bi]) bi = i;

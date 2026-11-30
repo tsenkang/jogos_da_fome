@@ -9,6 +9,7 @@ export class CombatFx {
     this.audio = audio; this.hud = hud; this.getPlayer = getPlayer;
     this.shake = 0;
     this.slowT = 0;
+    this.deathSlow = 0;
     const n = 60;
     this.pos = new Float32Array(n * 3); this.vel = new Float32Array(n * 3); this.life = new Float32Array(n);
     for (let i = 0; i < n; i++) this.pos[i * 3 + 1] = -9999;
@@ -43,11 +44,19 @@ export class CombatFx {
     }
   }
 
-  /** Fator de tempo do jogo (hit-stop) — usar nos personagens. */
-  timeScale() { return this.slowT > 0 ? 0.08 : 1; }
+  /** Morte: câmera lenta curta quando o jogador morre ou mata. */
+  death(who) {
+    const player = this.getPlayer();
+    this.deathSlow = who === player ? 1.1 : 0.45;
+    this.shake = Math.max(this.shake, 0.14);
+  }
+
+  /** Fator de tempo do jogo (hit-stop e câmera lenta) — usar nos personagens. */
+  timeScale() { return this.slowT > 0 ? 0.08 : this.deathSlow > 0 ? 0.3 : 1; }
 
   update(dt) {
     if (this.slowT > 0) this.slowT -= dt;
+    if (this.deathSlow > 0) this.deathSlow -= dt;
     this.shake = Math.max(0, this.shake - dt * 0.6);
     for (let i = 0; i < this.n; i++) {
       if (this.life[i] <= 0) continue;

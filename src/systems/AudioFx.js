@@ -113,4 +113,17 @@ export class AudioFx {
     const g = ctx.createGain(); g.gain.setValueAtTime(0.5 * Math.min(1.4, strength), t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
     o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + 0.14);
   }
+
+  /** Passo: baque abafado na terra ou chapinhar na água. */
+  step(surface = 'dirt', run = false) {
+    const ctx = this.ctx;
+    if (!ctx || !this.noiseBuf) return;
+    const t = ctx.currentTime, src = ctx.createBufferSource(); src.buffer = this.noiseBuf;
+    const f = ctx.createBiquadFilter();
+    f.type = surface === 'water' ? 'bandpass' : 'lowpass';
+    f.frequency.value = surface === 'water' ? 1400 + Math.random() * 700 : 260 + Math.random() * 160;
+    const g = ctx.createGain(), v = (surface === 'water' ? 0.16 : 0.22) * (run ? 1.3 : 1);
+    g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + (surface === 'water' ? 0.18 : 0.09));
+    src.connect(f).connect(g).connect(ctx.destination); src.start(t, Math.random() * 0.5); src.stop(t + 0.2);
+  }
 }

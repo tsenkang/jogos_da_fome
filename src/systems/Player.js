@@ -4,6 +4,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { fetchBinary } from '../world/binary.js';
 import { PLAYER, WORLD } from '../config/worldConfig.js';
 import { ARENA } from '../config/arena.js';
+import { WEAPONS, makeWeaponMesh } from './Weapons.js';
 
 const tmpQ = new THREE.Quaternion(), tmpQ2 = new THREE.Quaternion(), tmpQ3 = new THREE.Quaternion(), AX = new THREE.Vector3(1, 0, 0), AZ = new THREE.Vector3(0, 0, 1);
 const clamp = THREE.MathUtils.clamp;
@@ -14,15 +15,34 @@ const WALK_NATURAL = 1.5, RUN_NATURAL = 4.6;
 export const ATTACKS = {
   // windows: trechos do clipe (0..1) em que o punho/cotovelo está em jogo — o golpe só acerta se a mão
   // (ou o antebraço) realmente encostar no corpo do alvo nesse trecho. bones: o que bate.
-  punch: { dmg: 9, windows: [[0.2, 0.44], [0.52, 0.78]], bones: ['RightHand', 'LeftHand'], close: 0.95, reach: 1.9, speed: 1.35, cooldown: 0.6, strength: 1 },
+  punch: { cost: 8, dmg: 9, windows: [[0.2, 0.44], [0.52, 0.78]], bones: ['RightHand', 'LeftHand'], close: 0.95, reach: 1.9, speed: 1.35, cooldown: 0.6, strength: 1 },
   // Uppercut (clipe Boxing): a mão sobe por baixo do queixo → quem apanha usa "Receive Uppercut To The Face".
-  uppercut: { dmg: 13, windows: [[0.4, 0.62]], bones: ['LeftHand', 'RightHand'], head: true, close: 0.95, reach: 1.8, speed: 1.35, cooldown: 0.85, strength: 1.3 },
+  uppercut: { cost: 14, dmg: 13, windows: [[0.4, 0.62]], bones: ['LeftHand', 'RightHand'], head: true, close: 0.95, reach: 1.8, speed: 1.35, cooldown: 0.85, strength: 1.3 },
   // Chute (Kicking 1): empurra o inimigo para longe (pouco dano, muito empurrão).
-  kick: { dmg: 6, windows: [[0.33, 0.63]], bones: ['LeftFoot', 'LeftLeg'], close: 1.05, reach: 2.0, speed: 1.35, cooldown: 0.9, strength: 1.4, push: 8 },
-  elbow: { dmg: 15, windows: [[0.3, 0.6]], bones: ['RightForeArm', 'LeftForeArm', 'RightHand', 'LeftHand'], close: 0.75, reach: 1.6, speed: 1.3, cooldown: 0.9, strength: 1.5 },
+  kick: { cost: 14, dmg: 6, windows: [[0.33, 0.63]], bones: ['LeftFoot', 'LeftLeg'], close: 1.05, reach: 2.0, speed: 1.35, cooldown: 0.9, strength: 1.4, push: 8 },
+  // Armas (usam os clipes de elbow/punch; o acerto vem de pontos ao longo da própria arma).
+  axe: { clip: 'elbow', weapon: true, cost: 22, dmg: 26, windows: [[0.42, 0.62]], close: 1.25, reach: 2.1, speed: 1.12, cooldown: 1.0, strength: 1.7, push: 3, hitR: 0.22 },
+  trident: { clip: 'punch', weapon: true, cost: 14, dmg: 18, windows: [[0.34, 0.54]], close: 1.7, reach: 2.7, speed: 1.2, cooldown: 0.7, strength: 1.25, push: 2, hitR: 0.16 },
+  elbow: { cost: 12, dmg: 15, windows: [[0.3, 0.6]], bones: ['RightForeArm', 'LeftForeArm', 'RightHand', 'LeftHand'], close: 0.75, reach: 1.6, speed: 1.3, cooldown: 0.9, strength: 1.5 },
 };
 /** Reações por golpe e altura do impacto (cabeça / corpo): coerentes com onde o golpe pegou. */
+/**
+ * O arco da arma durante o golpe, no referencial do personagem: `pitch` = para onde a ponta aponta
+ * (0 = para cima, ~1,5 = para a frente, ~2 = para a frente e para baixo) e `off` = quanto a arma
+ * recua/avança ao longo do próprio cabo (m). f = 0..1 do golpe. O clipe do corpo só dá o balanço.
+ */
+const ease = (t) => t * t * (3 - 2 * t);
+const SWING = {
+  axe: (f) => f < 0.3 ? { pitch: 0.5 - 1.5 * ease(f / 0.3), off: 0 } // levanta para trás
+    : f < 0.52 ? { pitch: -1.0 + 3.1 * ease((f - 0.3) / 0.22), off: 0.06 } // golpe de cima para baixo
+    : { pitch: 2.1 - 1.6 * ease(Math.min(1, (f - 0.52) / 0.4)), off: 0 }, // volta
+  trident: (f) => f < 0.3 ? { pitch: 0.55 + 0.55 * ease(f / 0.3), off: -0.45 * ease(f / 0.3) } // recua a lança
+    : f < 0.5 ? { pitch: 1.1 + 0.4 * ease((f - 0.3) / 0.2), off: -0.45 + 0.8 * ease((f - 0.3) / 0.2) } // estocada
+    : { pitch: 1.5 - 0.95 * ease(Math.min(1, (f - 0.5) / 0.4)), off: 0.35 - 0.35 * ease(Math.min(1, (f - 0.5) / 0.4)) },
+};
 const REACTS = {
+  axe: { head: ['hitHead', 'hitFace'], body: ['hitBody'] },
+  trident: { head: ['hitFace'], body: ['hitBody', 'takePunch'] },
   uppercut: { head: ['hitUppercut'], body: ['hitBody'] },
   kick: { head: ['hitBody'], body: ['hitBody', 'takePunch'] },
   punch: { head: ['hitFace', 'takePunch'], body: ['hitBody', 'takePunch'] },
@@ -79,6 +99,9 @@ export class Player {
     this.react = null; // reação a um golpe { name, t, dur }
     this.limp = false; // caído por golpe (sem convulsão)
     this.bridges = null;
+    this.weapon = null; this.pickups = null; this.lieSign = 1;
+    this.stamina = 100; this.staminaT = 0; this.tiredT = 0; // fôlego: golpes e corrida gastam, descansando volta
+    this.runLean = 0; this.stepDist = 0; this.headW = 0;
     this.fin = null; // finalização em andamento (agressor ou vítima)
     this.guardWant = false; this.guardW = 0; this.guardBreak = 0; // guarda (bloqueio)
     this.combat = null; // efeitos do combate (som, partículas, hit-stop)
@@ -132,9 +155,13 @@ export class Player {
     });
     for (const [n, b] of Object.entries(this.bones)) this.rest[n] = b.quaternion.clone();
     this.hipsRestPos = this.bones.Hips?.position.clone();
+
     this.pivot.add(fbx);
     this.model = fbx;
     this.setupClips(data);
+    // Orientação da mão na pose parada (a arma é alinhada em relação a ela, não à pose em T).
+    if (this.mixer) { this.mixer.update(0); this.root.updateMatrixWorld(true); }
+    this.handRestQ = (this.bones.RightHand ?? fbx).getWorldQuaternion(new THREE.Quaternion());
     this.hasBones = !!(this.bones.Hips && this.bones.LeftUpLeg && this.bones.LeftArm);
   }
 
@@ -181,12 +208,75 @@ export class Player {
   tryAttack(kind, aimYaw = null) {
     const spec = ATTACKS[kind];
     if (!spec || this.attackCool > 0 || this.busy || this.stun > 0 || this.frozen || !this.alive || this.swimming || !this.onGround || !this.mixer) return false;
-    const st = this.startOneShot(kind, spec.speed);
+    if (spec.weapon && this.weapon?.type !== kind) return false; // sem a arma na mão
+    if (this.stamina < spec.cost * 0.5) { this.tiredT = 0.6; return false; } // sem fôlego
+    const clip = spec.clip ?? kind;
+    const st = this.startOneShot(clip, spec.speed);
     if (!st) return false;
+    this.stamina = Math.max(0, this.stamina - spec.cost); this.staminaT = 0.9;
     if (aimYaw !== null) this.turnTo = aimYaw; // gira aos poucos, sem estalo
-    this.attack = { ...st, landed: [] };
+    this.attack = { ...st, kind, landed: [] };
     this.audio?.whoosh?.(spec.strength);
     return true;
+  }
+
+  /** O ataque da vez: a arma na mão, se houver, senão o soco. */
+  get mainAttack() { return this.weapon?.type ?? 'punch'; }
+
+  /** Pega uma arma (de um pickup): vai para a mão direita. */
+  equip(type, models) {
+    if (!this.bones.RightHand) return false;
+    const mesh = makeWeaponMesh(models, type);
+    if (!mesh) return false;
+    this.unequip(false);
+    // a arma fica de cabeça para cima na pose em T e inclinada um pouco para a frente; segue a mão
+    const holder = new THREE.Group();
+    const ws = this.bones.RightHand.getWorldScale(new THREE.Vector3()).x || this.model.scale.x;
+    holder.scale.setScalar(1 / ws);
+    const qWorld = new THREE.Quaternion().setFromAxisAngle(AX, 0.5);
+    holder.quaternion.copy(this.handRestQ).invert().multiply(qWorld);
+    holder.position.set(0, 0.03 / ws, 0);
+    holder.add(mesh);
+    this.bones.RightHand.add(holder);
+    this.weapon = { type, holder, models, baseQ: holder.quaternion.clone(), basePos: holder.position.clone(), ws, swingW: 0 };
+    this.hud?.setWeapon?.(WEAPONS[type].label);
+    return true;
+  }
+
+  /** Larga a arma; `drop` devolve o tipo para virar pickup no chão. */
+  unequip(drop = true) {
+    const w = this.weapon;
+    if (!w) return null;
+    w.holder.parent?.remove(w.holder);
+    this.weapon = null;
+    this.hud?.setWeapon?.('');
+    return drop ? w.type : null;
+  }
+
+  /** Durante o golpe de arma, a arma percorre o arco definido em SWING (em vez de seguir só a mão). */
+  applyWeaponSwing(dt) {
+    const w = this.weapon;
+    if (!w) return;
+    const a = this.attack, spec = a && ATTACKS[a.kind];
+    const on = !!(spec?.weapon && a);
+    w.swingW += ((on ? 1 : 0) - w.swingW) * (1 - Math.exp(-18 * dt));
+    if (w.swingW < 0.01) { w.holder.quaternion.copy(w.baseQ); w.holder.position.copy(w.basePos); return; }
+    const sw = SWING[a ? a.kind : w.type](a ? a.t / a.dur : 1);
+    const hand = this.bones.RightHand;
+    this.pivot.updateMatrixWorld(true);
+    hand.updateWorldMatrix(true, false);
+    const qh = hand.getWorldQuaternion(tmpQ), qp = this.pivot.getWorldQuaternion(tmpQ2);
+    const qLocal = tmpQ3.copy(qh).invert().multiply(qp).multiply(new THREE.Quaternion().setFromAxisAngle(AX, sw.pitch));
+    w.holder.quaternion.copy(w.baseQ).slerp(qLocal, w.swingW);
+    w.holder.position.copy(w.basePos).add(new THREE.Vector3(0, (sw.off / w.ws) * w.swingW, 0).applyQuaternion(w.holder.quaternion));
+  }
+
+  /** Pontos da parte que machuca da arma, no mundo. */
+  weaponPoints() {
+    const w = this.weapon, [a, b] = WEAPONS[w.type].strike, pts = this._wp ??= [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    w.holder.updateWorldMatrix(true, false);
+    pts.forEach((p, i) => { p.set(0, a + (b - a) * (i / (pts.length - 1)), 0).applyMatrix4(w.holder.matrixWorld); });
+    return pts;
   }
 
   /** Alvo mais próximo à frente (para acertar o golpe e para a mira assistida). */
@@ -257,7 +347,7 @@ export class Player {
     if (f.role === 'vic' && !f.hit && f.t * FINISHER.speed >= FINISHER.landing - FINISHER.t0) {
       f.hit = true;
       const p = this.pos.clone(); p.y += 0.3;
-      this.hurt(FINISHER.dmg, 'combat');
+      this.hurt(FINISHER.dmg, 'combat', f.other);
       this.combat?.hit({ point: p, strength: 2.2, victim: this, attacker: f.other, blocked: false });
     }
     const total = f.dur + (f.role === 'vic' && this.alive ? FINISHER.hold : 0);
@@ -297,7 +387,7 @@ export class Player {
     const a = this.attack;
     if (a) {
       a.t += dt;
-      const spec = ATTACKS[a.name], f = a.t / a.dur;
+      const spec = ATTACKS[a.kind], f = a.t / a.dur;
       // Passo à frente no começo do golpe: o personagem se projeta no alvo (os clipes só esticam ~0,6 m).
       if (f < 0.38) {
         const near = this.nearestEnemy(2.8);
@@ -309,15 +399,14 @@ export class Player {
       spec.windows.forEach(([w0, w1], wi) => {
         if (a.landed[wi] || f < w0 || f > w1) return;
         this.root.updateMatrixWorld(true);
-        for (const bn of spec.bones) {
-          const b = this.bones[bn];
-          if (!b) continue;
-          b.getWorldPosition(tmpV);
+        // pontos que machucam: a arma (se for ataque de arma) ou os ossos (mão, antebraço, pé)
+        const pts = spec.weapon && this.weapon ? this.weaponPoints() : spec.bones.map((bn) => { const bo = this.bones[bn]; return bo ? bo.getWorldPosition(new THREE.Vector3()) : null; }).filter(Boolean);
+        for (const pt of pts) {
           for (const t of this.fighters) {
-            if (t === this || !t.alive || !t.hitTest(tmpV)) continue;
+            if (t === this || !t.alive || t.fin || !t.hitTest(pt, spec.hitR ?? 0.18)) continue;
             a.landed[wi] = true;
-            const head = spec.head ?? (tmpV.y - t.pos.y > 1.4);
-            t.receiveHit(this, spec.dmg * this.dmgMul * (wi > 0 ? 0.85 : 1), { weapon: a.name, head, point: tmpV.clone(), strength: spec.strength, push: spec.push ?? 0 });
+            const head = spec.head ?? (pt.y - t.pos.y > 1.4);
+            t.receiveHit(this, spec.dmg * this.dmgMul * (wi > 0 ? 0.85 : 1), { weapon: a.kind, head, point: pt.clone(), strength: spec.strength, push: spec.push ?? 0 });
             return;
           }
         }
@@ -342,7 +431,7 @@ export class Player {
     // Bloqueio: guarda erguida e golpe vindo de frente.
     const front = (Math.sin(this.yaw) * dx + Math.cos(this.yaw) * dz) / d > 0.3;
     if (this.guardW > 0.6 && front && this.stun <= 0) {
-      this.hurt(dmg * (heavy ? 0.5 : 0.2), 'combat');
+      this.hurt(dmg * (heavy ? 0.5 : 0.2), 'combat', attacker);
       this.knock.x -= (dx / d) * ((heavy ? 3.2 : 1.6) + push * 0.4); this.knock.z -= (dz / d) * ((heavy ? 3.2 : 1.6) + push * 0.4);
       this.combat?.hit({ point, strength, victim: this, attacker, blocked: true });
       if (heavy && weapon !== 'kick' && this.alive) { // golpe forte quebra a guarda
@@ -352,7 +441,7 @@ export class Player {
       }
       return;
     }
-    this.hurt(dmg, 'combat');
+    this.hurt(dmg, 'combat', attacker);
     this.combat?.hit({ point, strength, victim: this, attacker, blocked: false, head });
     if (!this.alive || this.stun > 0) return;
     if (this.attack) this.attackCool = 0.35; // golpe cortado por uma pancada: espera curta
@@ -383,8 +472,9 @@ export class Player {
     this.yaw = yaw;
     this.vel.set(0, 0, 0);
     this.stun = 0; this.lie = 0; this.health = 100; this.deadT = 0;
-    this.attack = null; this.react = null; this.limp = false;
-    this.hud.setHealth(1);
+    this.attack = null; this.react = null; this.limp = false; this.lieSign = 1;
+    this.stamina = 100; this.knock.set(0, 0, 0);
+    this.hud.setHealth(1); this.hud.dead?.(false);
   }
 
   /** Gira um osso por uma rotação feita em eixos do MUNDO (alinhados ao personagem). */
@@ -437,7 +527,12 @@ export class Player {
     const depth = WORLD.waterLevel - ground;
     this.swimming = depth > 0.9 && this.pos.y <= WORLD.waterLevel + 0.1;
 
-    let speed = PLAYER.walkSpeed * (input.sprint && this.guardW < 0.3 ? PLAYER.sprintMultiplier : 1) * (1 - 0.5 * this.guardW);
+    const wantsSprint = input.sprint && this.guardW < 0.3 && moving && this.stamina > 3 && !this.swimming;
+    if (wantsSprint) { this.stamina = Math.max(0, this.stamina - 13 * dt); this.staminaT = 0.8; }
+    else if ((this.staminaT -= dt) <= 0) this.stamina = Math.min(100, this.stamina + (moving ? 14 : 26) * dt);
+    if (this.tiredT > 0) this.tiredT -= dt;
+    if (!this.isBot) this.hud.setStamina?.(this.stamina / 100, this.tiredT > 0);
+    let speed = PLAYER.walkSpeed * (wantsSprint ? PLAYER.sprintMultiplier : 1) * (1 - 0.5 * this.guardW);
     if (this.swimming) speed = PLAYER.swimSpeed * (input.sprint ? 1.4 : 1);
     else if (depth > 0.3) speed *= 0.7; // vau
     const accel = this.onGround || this.swimming ? 32 : 6;
@@ -497,6 +592,13 @@ export class Player {
     }
 
     this.speedNow = Math.hypot(this.vel.x, this.vel.z);
+    if (!this.isBot && this.onGround && !stunned && this.speedNow > 0.6) {
+      this.stepDist += this.speedNow * dt;
+      const every = this.speedNow > 3.6 ? 1.9 : 1.3;
+      if (this.stepDist > every) { this.stepDist = 0; this.audio?.step?.(this.pos.y < WORLD.waterLevel + 0.35 ? 'water' : 'dirt', this.speedNow > 3.6); }
+    } else if (this.swimming && !this.isBot && this.speedNow > 0.5) {
+      this.stepDist += this.speedNow * dt; if (this.stepDist > 1.6) { this.stepDist = 0; this.audio?.step?.('water', false); }
+    }
     if (moving) { this.yaw = lerpAngle(this.yaw, Math.atan2(wantX, wantZ), 1 - Math.exp(-14 * dt)); this.turnTo = null; }
     else if (this.turnTo !== null) {
       this.yaw = lerpAngle(this.yaw, this.turnTo, 1 - Math.exp(-11 * dt));
@@ -523,18 +625,35 @@ export class Player {
     this.lieDir = 1;
   }
 
-  hurt(n, cause = 'shock') {
+  hurt(n, cause = 'shock', attacker = null) {
     if (n <= 0) return;
     this.health = Math.max(0, this.health - n);
     this.hud.setHealth(this.health / 100);
     if (this.health <= 0 && this.deadT <= 0) {
-      this.deadT = 3.5;
-      this.stun = Math.max(this.stun, 3.5);
+      this.deadT = 4.2;
+      this.stun = Math.max(this.stun, 4.2);
       this.stunAge = 0;
       this.limp = cause === 'combat';
-      this.attack = null; this.react = null;
-      this.hud.message('VOCÊ CAIU');
+      this.attack = null; this.react = null; this.guardW = 0;
+      // Cai para trás se o golpe veio de frente; para a frente se veio de trás; sai deslizando com o impulso.
+      this.lieSign = 1;
+      if (attacker) {
+        const dx = attacker.pos.x - this.pos.x, dz = attacker.pos.z - this.pos.z;
+        this.lieSign = (Math.sin(this.yaw) * dx + Math.cos(this.yaw) * dz) >= 0 ? 1 : -1;
+      }
+      const w = this.dropWeapon?.();
+      this.audio?.cannon?.(); // tiro de canhão: um tributo morreu
+      this.combat?.death?.(this);
+      this.hud.message(this.isBot ? 'UM TRIBUTO CAIU' : 'VOCÊ MORREU');
+      this.hud.dead?.(true);
     }
+  }
+
+  /** Larga a arma no chão onde está (vira pickup). */
+  dropWeapon() {
+    const type = this.unequip(true);
+    if (type && this.pickups) this.pickups.spawn(type, this.pos.x + (Math.random() - 0.5), this.pos.z + (Math.random() - 0.5));
+    return type;
   }
 
   respawn() {
@@ -550,7 +669,8 @@ export class Player {
     const targetLie = stunned ? 1 : 0;
     this.lie += (targetLie - this.lie) * (1 - Math.exp(-(stunned ? 14 : 7) * dt));
     this.swimLean += ((this.swimming ? 1 : 0) - this.swimLean) * (1 - Math.exp(-8 * dt));
-    this.pivot.rotation.x = -this.lie * 1.35 + this.swimLean * 1.15;
+    this.runLean += ((this.mixer && this.lie < 0.05 && this.onGround ? (this.speedNow > 3.6 ? 0.14 : this.speedNow > 1.5 ? 0.05 : 0) : 0) - this.runLean) * (1 - Math.exp(-6 * dt));
+    this.pivot.rotation.x = -this.lie * 1.35 * this.lieSign + this.swimLean * 1.15 + this.runLean;
     this.model.position.y = this.lie * 0.0;
     this.pivot.position.y = this.lie * 0.45 + this.swimLean * 0.2;
 
@@ -627,6 +747,31 @@ export class Player {
     this.mixer.update(dt);
   }
 
+  /** A cabeça acompanha o inimigo mais perto (até ~60° para cada lado), por cima do clipe. */
+  applyHeadLook(dt) {
+    const B = this.bones;
+    if (!B.Head) return;
+    let target = null, bd = 9;
+    for (const f of this.fighters) { if (f === this || !f.alive) continue; const d = Math.hypot(f.pos.x - this.pos.x, f.pos.z - this.pos.z); if (d < bd) { bd = d; target = f; } }
+    let want = 0, yaw = 0;
+    if (target && !this.look && !this.fin) {
+      const dx = target.pos.x - this.pos.x, dz = target.pos.z - this.pos.z;
+      const diff = ((Math.atan2(dx, dz) - this.yaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+      if (Math.abs(diff) < 1.9) { want = 1; yaw = clamp(diff, -1.0, 1.0); }
+    }
+    this.headW += (want - this.headW) * (1 - Math.exp(-6 * dt));
+    this.headYaw = (this.headYaw ?? 0) + (yaw - (this.headYaw ?? 0)) * (1 - Math.exp(-9 * dt));
+    if (this.headW < 0.02) return;
+    this.pivot.updateMatrixWorld(true);
+    for (const [n, k] of [['Neck', 0.45], ['Head', 0.55]]) {
+      const b = B[n]; if (!b) continue;
+      const keep = b.quaternion.clone();
+      this.pose(n, 0, 0, this.headYaw * k * 1.15);
+      const g = b.quaternion.clone();
+      b.quaternion.copy(keep).slerp(g, this.headW * 0.85);
+    }
+  }
+
   /** Guarda: antebraços erguidos na frente do rosto, misturados por cima do clipe conforme `guardW`. */
   applyGuard() {
     const B = this.bones, w = this.guardW;
@@ -646,7 +791,7 @@ export class Player {
   poseStep(dt) {
     const B = this.bones;
     const spd = this.speedNow;
-    if (this.mixer && this.lie < 0.05 && this.onGround && !this.swimming) { this.updateClips(dt, spd); if (this.guardW > 0.02 && !this.actions?.block) this.applyGuard(); return 'clip'; }
+    if (this.mixer && this.lie < 0.05 && this.onGround && !this.swimming) { this.updateClips(dt, spd); if (this.guardW > 0.02 && !this.actions?.block) this.applyGuard(); this.applyHeadLook(dt); this.applyWeaponSwing(dt); return 'clip'; }
     if (this.mixer) { // no ar, nadando ou caído: pose procedural; os clipes voltam do parado
       for (const n in this.w) { this.w[n] = n === 'idle' ? 1 : 0; this.actions[n].setEffectiveWeight(this.w[n]); }
       this.look = null; this.idleT = 0;
