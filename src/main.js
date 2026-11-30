@@ -6,7 +6,7 @@ import { WorldGenerator } from './world/WorldGenerator.js';
 import { Terrain } from './world/Terrain.js';
 import { CollisionWorld } from './world/CollisionWorld.js';
 import { Vegetation } from './world/Vegetation.js';
-import { Water } from './world/Water.js';
+import { Water } from './agua/world/Water.js';
 import { Environment } from './world/Environment.js';
 import { Barrier } from './systems/Barrier.js';
 import { AudioFx } from './systems/AudioFx.js';
@@ -43,14 +43,19 @@ const loadTex = (url, srgb) => { const t = new THREE.TextureLoader().load(url); 
 const photos = { ground: loadTex(PHOTO_TEXTURES.ground.url, true), groundNormal: loadTex(PHOTO_TEXTURES.groundNormal.url, false) };
 scene.add(terrain.buildMesh({}, [], photos));
 
-const water = new Water();
+const water = new Water({ renderer, terrain }); // oceano FFT do pacote da água
 scene.add(water.mesh);
+// "Ambiente" que a água lê (sol e céu), ligado ao meu céu/neblina.
+const waterEnv = {
+  scene, sky: env.sky, sunDir: env.sunDir,
+  state: { sunColor: env.sun.color, skyTop: new THREE.Color(0x3f78c2), skyHorizon: env.fog.color, get sunIntensity() { return env.sun.intensity; } },
+};
 
 hud.setProgress(0.55, 'Plantando a floresta…');
 const collisions = new CollisionWorld(24);
 const bridges = new Bridges(terrain, generator.lake);
 scene.add(bridges.build(collisions));
-const models = await loadTreeModels().catch((e) => { console.warn('Árvores .glb indisponíveis, usando as simples', e); return null; });
+const models = await loadTreeModels((p) => hud.setProgress(0.55 + p * 0.25)).catch((e) => { console.warn('Árvores .glb indisponíveis, usando as simples', e); return null; });
 const vegetation = new Vegetation({ terrain, generator, collisions, models, bridges });
 await vegetation.build((p) => hud.setProgress(0.55 + p * 0.3));
 scene.add(vegetation.group);
@@ -122,7 +127,7 @@ let countdown = 6;
 player.frozen = true;
 let lastShown = -1;
 const startGames = () => { countdown = 0; player.frozen = false; hud.count('QUE OS JOGOS COMECEM!'); setTimeout(() => hud.count(''), 2200); audio.cannon(); };
-window.__game = { bot, startGames, corn, player, terrain, barrier, ARENA, THREE, camera, setCam: (y, p) => { camYaw = y; camPitch = p; }, input, scene, renderer };
+window.__game = { water, bot, startGames, corn, player, terrain, barrier, ARENA, THREE, camera, setCam: (y, p) => { camYaw = y; camPitch = p; }, input, scene, renderer };
 
 // ---------------- Laço principal ----------------
 let last = performance.now();
@@ -157,7 +162,7 @@ function frame() {
 
   terrain.weightsAt(player.pos.x, player.pos.z, w);
   env.update(player.pos, w, dt);
-  water.update(t, player.pos);
+  water.update(t, waterEnv, camera);
   let bi = 0; for (let i = 1; i < w.length; i++) if (w[i] > w[bi]) bi = i;
   hud.setBiome(bi);
   hud.update(dt);

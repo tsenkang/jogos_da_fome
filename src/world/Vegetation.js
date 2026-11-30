@@ -6,6 +6,8 @@ import { ARENA } from '../config/arena.js';
 import { mulberry32 } from './Noise.js';
 import { yieldToBrowser } from './yieldToBrowser.js';
 
+/** Fator sobre as densidades dos biomas: os modelos novos são bem mais pesados que os simples. */
+const DENSITY = 0.7;
 const SPACING = 8; // 1 candidato a cada 64 m²
 const SNOW_LINE = 150;
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), S = new THREE.Vector3();
@@ -146,7 +148,7 @@ export class Vegetation {
     const built = {};
     const get = (t) => (built[t] ??= (() => {
       const b = BUILDERS[t]();
-      if (this.models?.[t]?.length) b.variants = this.models[t];
+      if (this.models?.[t]) { b.variants = this.models[t].variants; b.trunk = this.models[t].trunk; b.rock = t === 'rock'; }
       return { ...b, geometry: mergeGeometries(b.geo, false), items: [] };
     })());
 
@@ -156,7 +158,7 @@ export class Vegetation {
       return { chance: Math.min(1, total / 100 * (SPACING * SPACING) / 100), entries: b.vegetation.map((v) => ({ ...v, cum: (acc += v.density / total) })) };
     });
     // Densidade por hectare → chance por candidato (1 candidato por SPACING² m²).
-    const perCandidate = (SPACING * SPACING) / 10000;
+    const perCandidate = (SPACING * SPACING) / 10000 * DENSITY;
     tables.forEach((t, i) => { t.chance = Math.min(1, BIOMES[i].vegetation.reduce((s, v) => s + v.density, 0) * perCandidate); });
 
     let row = 0;
@@ -194,22 +196,22 @@ export class Vegetation {
     for (const [type, e] of Object.entries(built)) {
       if (!e.items.length) continue;
       if (e.variants) {
-        // Modelos .glb do pacote: um InstancedMesh (casca + folhas) por variante.
+        // Modelos GLB das espécies: um InstancedMesh por peça (tronco, folhas…) de cada variante.
         e.variants.forEach((v, vi) => {
           const items = e.items.filter((it) => it.variant === vi);
           if (!items.length) return;
-          for (const [part, geo, mat] of [['bark', v.bark, mats[v.mat + 'Bark']], ['leaf', v.leaf, mats[v.mat + 'Leaf']]]) {
-            const mesh = new THREE.InstancedMesh(geo, mat, items.length);
-            mesh.castShadow = true; mesh.receiveShadow = part === 'bark';
+          v.parts.forEach((pt) => {
+            const mesh = new THREE.InstancedMesh(pt.geometry, pt.material, items.length);
+            mesh.castShadow = !e.noShadow; mesh.receiveShadow = !pt.leaf;
             items.forEach((it, i) => {
-              const sc = it.s * (v.mat === 'acacia' ? 0.85 : 0.9);
+              const sc = it.s;
               M.compose(V.set(it.x, it.y, it.z), Q.setFromEuler(E.set(0, it.ry, 0)), S.set(sc, sc, sc));
               mesh.setMatrixAt(i, M);
-              if (part === 'bark') this.collisions?.addCircle(it.x, it.z, v.trunk * sc, type);
+              if (pt === v.parts[0] && e.trunk > 0) this.collisions?.addCircle(it.x, it.z, e.trunk * sc, type);
             });
             mesh.computeBoundingSphere();
             this.group.add(mesh);
-          }
+          });
           this.count += items.length;
         });
         continue;

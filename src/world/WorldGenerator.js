@@ -180,20 +180,20 @@ export class WorldGenerator {
     const { R, Ri } = this.lake;
     const dx = x - this.lake.x, dz = z - this.lake.z;
     const r = Math.sqrt(dx * dx + dz * dz);
-    const rn = r + 45 * n.fbm(x / 240 + 5, z / 240 - 3, 3);
+    const rn = r + 7 * n.fbm(x / 90 + 5, z / 90 - 3, 3);
 
     // Perto do lago o terreno vira uma planície baixa.
     const land = smoothstep(R + 10, R + WORLD.lake.plain, rn);
     h = 2.2 + (h - 2.2) * land;
 
-    if (rn < R + 50) {
-      const rIsl = r + 14 * n.fbm(x / 90, z / 90, 2);
+    if (rn < R + 24) {
+      const rIsl = r + 6 * n.fbm(x / 60, z / 60, 2);
       let lakeH;
       if (rIsl < Ri) lakeH = 3.2 + 1.2 * (1 - (rIsl / Ri) ** 2);
-      else lakeH = lerp(3.2, -9, smoothstep(Ri, Ri + 40, rIsl))
-        - 4 * (n.fbm(x / 200, z / 200, 2) * 0.5 + 0.5) * smoothstep(Ri + 40, Ri + 140, rIsl);
-      lakeH = lerp(lakeH, 1.6, smoothstep(R - 70, R + 10, rn));
-      h = lerp(h, lakeH, 1 - smoothstep(R - 10, R + 50, rn));
+      else lakeH = lerp(3.2, -9, smoothstep(Ri, Ri + 9, rIsl))
+        - 3 * (n.fbm(x / 70, z / 70, 2) * 0.5 + 0.5) * smoothstep(Ri + 9, Ri + 20, rIsl);
+      lakeH = lerp(lakeH, 1.6, smoothstep(R - 10, R + 3, rn)); // margem do lago (lago pequeno: barranco curto)
+      h = lerp(h, lakeH, 1 - smoothstep(R - 4, R + 24, rn));
     }
     return h;
   }
