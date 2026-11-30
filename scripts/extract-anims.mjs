@@ -12,6 +12,19 @@ for (const [name, file] of pairs) {
   let clip = fbx.animations[0];
   // Clipes a dois: só o trecho útil (1,2 s … 5,0 s do original: do contato até a vítima no chão).
   if (/^throw/.test(name)) clip = THREE.AnimationUtils.subclip(clip, name, 36, 150, 30);
+  // Só o trecho útil de cada clipe (30 quadros/s): bloqueio parado (sem o tranco do meio), chute e uppercut.
+  const CUT = { block: [54, 99], kick: [15, 60], uppercut: [0, 42] };
+  if (CUT[name]) clip = THREE.AnimationUtils.subclip(clip, name, CUT[name][0], CUT[name][1], 30);
+  // O subclip apaga as trilhas que só têm quadro fora do trecho (ossos parados): sem elas o osso voltaria à
+  // pose T. Recoloca cada uma como valor constante.
+  if (clip !== fbx.animations[0]) {
+    const have = new Set(clip.tracks.map((t) => t.name));
+    for (const t of fbx.animations[0].tracks) {
+      if (have.has(t.name)) continue;
+      const n = t.getValueSize();
+      clip.tracks.push(new t.constructor(t.name, [0, clip.duration], [...t.values.slice(0, n), ...t.values.slice(0, n)]));
+    }
+  }
   clip.name = name;
   // Sem "root motion": o quadril não anda para frente/para o lado (quem move o personagem é o jogo).
   for (const t of clip.tracks) {
@@ -20,7 +33,7 @@ for (const [name, file] of pairs) {
       for (let i = 0; i < v.length; i += 3) { v[i] = v[0]; v[i + 2] = v[2]; }
     }
   }
-  clip.optimize?.();
+  // (sem optimize: ele apaga trilhas paradas e o osso voltaria à pose T enquanto o clipe toca)
   const j = THREE.AnimationClip.toJSON(clip);
   // números com menos casas para o arquivo ficar pequeno
   for (const t of j.tracks) { t.times = t.times.map((x) => +x.toFixed(4)); t.values = t.values.map((x) => +x.toFixed(4)); }

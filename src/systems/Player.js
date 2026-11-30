@@ -15,10 +15,16 @@ export const ATTACKS = {
   // windows: trechos do clipe (0..1) em que o punho/cotovelo está em jogo — o golpe só acerta se a mão
   // (ou o antebraço) realmente encostar no corpo do alvo nesse trecho. bones: o que bate.
   punch: { dmg: 9, windows: [[0.2, 0.44], [0.52, 0.78]], bones: ['RightHand', 'LeftHand'], close: 0.95, reach: 1.9, speed: 1.35, cooldown: 0.6, strength: 1 },
+  // Uppercut (clipe Boxing): a mão sobe por baixo do queixo → quem apanha usa "Receive Uppercut To The Face".
+  uppercut: { dmg: 13, windows: [[0.4, 0.62]], bones: ['LeftHand', 'RightHand'], head: true, close: 0.95, reach: 1.8, speed: 1.35, cooldown: 0.85, strength: 1.3 },
+  // Chute (Kicking 1): empurra o inimigo para longe (pouco dano, muito empurrão).
+  kick: { dmg: 6, windows: [[0.33, 0.63]], bones: ['LeftFoot', 'LeftLeg'], close: 1.05, reach: 2.0, speed: 1.35, cooldown: 0.9, strength: 1.4, push: 8 },
   elbow: { dmg: 15, windows: [[0.3, 0.6]], bones: ['RightForeArm', 'LeftForeArm', 'RightHand', 'LeftHand'], close: 0.75, reach: 1.6, speed: 1.3, cooldown: 0.9, strength: 1.5 },
 };
 /** Reações por golpe e altura do impacto (cabeça / corpo): coerentes com onde o golpe pegou. */
 const REACTS = {
+  uppercut: { head: ['hitUppercut'], body: ['hitBody'] },
+  kick: { head: ['hitBody'], body: ['hitBody', 'takePunch'] },
   punch: { head: ['hitFace', 'takePunch'], body: ['hitBody', 'takePunch'] },
   elbow: { head: ['hitHead', 'hitFace'], body: ['hitBody'] },
 };
@@ -48,6 +54,7 @@ export class Player {
     this.audio = audio;
     this.pos = new THREE.Vector3();
     this.vel = new THREE.Vector3();
+    this.knock = new THREE.Vector3(); // empurrão de golpes (decai com o atrito; não é apagado pela vontade de andar)
     this.yaw = 0; // direção para onde o corpo olha
     this.onGround = true;
     this.swimming = false;
@@ -138,14 +145,21 @@ export class Player {
     this.mixer = new THREE.AnimationMixer(this.model);
     this.actions = {};
     this.w = {}; // peso atual de cada clipe (muda aos poucos: transições suaves)
-    for (const k of ['idle', 'walk', 'run', ...ONESHOTS, ...LOOKS]) {
-      if (!data[k]) continue;
+    for (const k of Object.keys(data)) {
+      if (k === 'block') continue; // entra abaixo, só com a parte de cima do corpo
       const a = this.mixer.clipAction(THREE.AnimationClip.parse(data[k]));
-      if (ONESHOTS.includes(k) || LOOKS.includes(k)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
+      if (!['idle', 'walk', 'run'].includes(k)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; } // o resto toca uma vez
       a.play();
       this.w[k] = k === 'idle' ? 1 : 0;
       a.setEffectiveWeight(this.w[k]);
       this.actions[k] = a;
+    }
+    // Bloqueio: só a parte de cima do corpo (braços/tronco/cabeça), em loop, por cima de andar/parado.
+    if (data.block) {
+      const ub = THREE.AnimationClip.parse(data.block);
+      ub.tracks = ub.tracks.filter((t) => !/mixamorig(Hips|LeftUpLeg|RightUpLeg|LeftLeg|RightLeg|LeftFoot|RightFoot|LeftToeBase|RightToeBase|LeftToe_End|RightToe_End)\./.test(t.name));
+      const a = this.mixer.clipAction(ub); a.setLoop(THREE.LoopRepeat); a.play(); a.setEffectiveWeight(0);
+      this.actions.block = a; this.w.block = 0;
     }
     this.look = null; this.idleT = 0; this.nextLook = 3 + Math.random() * 3;
     this.snap = null; this.blend = 1; this.lastMode = null;
@@ -302,8 +316,8 @@ export class Player {
           for (const t of this.fighters) {
             if (t === this || !t.alive || !t.hitTest(tmpV)) continue;
             a.landed[wi] = true;
-            const head = tmpV.y - t.pos.y > 1.4;
-            t.receiveHit(this, spec.dmg * this.dmgMul * (wi > 0 ? 0.85 : 1), { weapon: a.name, head, point: tmpV.clone(), strength: spec.strength });
+            const head = spec.head ?? (tmpV.y - t.pos.y > 1.4);
+            t.receiveHit(this, spec.dmg * this.dmgMul * (wi > 0 ? 0.85 : 1), { weapon: a.name, head, point: tmpV.clone(), strength: spec.strength, push: spec.push ?? 0 });
             return;
           }
         }
@@ -322,16 +336,16 @@ export class Player {
   /** Levou um golpe: bloqueio, dano, empurrão, reação coerente com o golpe, e queda em combo/golpe forte. */
   receiveHit(attacker, dmg, info = {}) {
     if (!this.alive || this.fin) return;
-    const { weapon = 'punch', head = false, point = null, strength = 1 } = info;
+    const { weapon = 'punch', head = false, point = null, strength = 1, push = 0 } = info;
     const dx = attacker.pos.x - this.pos.x, dz = attacker.pos.z - this.pos.z, d = Math.hypot(dx, dz) || 1;
     const heavy = strength > 1.2;
     // Bloqueio: guarda erguida e golpe vindo de frente.
     const front = (Math.sin(this.yaw) * dx + Math.cos(this.yaw) * dz) / d > 0.3;
     if (this.guardW > 0.6 && front && this.stun <= 0) {
       this.hurt(dmg * (heavy ? 0.5 : 0.2), 'combat');
-      this.vel.x -= (dx / d) * (heavy ? 3.2 : 1.6); this.vel.z -= (dz / d) * (heavy ? 3.2 : 1.6);
+      this.knock.x -= (dx / d) * ((heavy ? 3.2 : 1.6) + push * 0.4); this.knock.z -= (dz / d) * ((heavy ? 3.2 : 1.6) + push * 0.4);
       this.combat?.hit({ point, strength, victim: this, attacker, blocked: true });
-      if (heavy && this.alive) { // golpe forte quebra a guarda
+      if (heavy && weapon !== 'kick' && this.alive) { // golpe forte quebra a guarda
         this.guardBreak = 1.6; this.guardW = 0;
         this.turnTo = Math.atan2(dx, dz);
         this.react = this.startOneShot('hitBody', 1.15) ?? null;
@@ -345,14 +359,14 @@ export class Player {
     this.attack = null;
     this.guardW = 0;
     this.turnTo = Math.atan2(dx, dz); // as reações do Mixamo são de quem apanha de frente: gira aos poucos
-    this.vel.x -= (dx / d) * 2.4 * strength; this.vel.z -= (dz / d) * 2.4 * strength;
+    this.knock.x -= (dx / d) * (3 * strength + push); this.knock.z -= (dz / d) * (3 * strength + push);
     // Combo ou golpe forte com pouca vida: cai (fica no chão um instante) em vez de só reagir.
     const now = performance.now() / 1000;
     this.hitLog = (this.hitLog ?? []).filter((t) => now - t < 2.6); this.hitLog.push(now);
-    if (this.hitLog.length >= 3 || (heavy && (this.health <= 35 || Math.random() < 0.15))) {
+    if (this.hitLog.length >= 3 || (heavy && weapon !== 'kick' && (this.health <= 35 || Math.random() < 0.15))) {
       this.hitLog.length = 0;
       this.stun = 1.25; this.stunAge = 0; this.limp = true; this.react = null;
-      this.vel.x -= (dx / d) * 2.2; this.vel.z -= (dz / d) * 2.2;
+      this.knock.x -= (dx / d) * 2.5; this.knock.z -= (dz / d) * 2.5;
       return;
     }
     // Reação: sorteia entre as que combinam com o golpe e a altura (sem repetir a última).
@@ -448,7 +462,8 @@ export class Player {
     }
 
     // --- Deslocamento horizontal com colisão e paredões ---
-    const nx = this.pos.x + this.vel.x * dt, nz = this.pos.z + this.vel.z * dt;
+    const nx = this.pos.x + (this.vel.x + this.knock.x) * dt, nz = this.pos.z + (this.vel.z + this.knock.z) * dt;
+    this.knock.multiplyScalar(Math.exp(-(this.onGround ? 4.5 : 0.8) * dt));
     const stepOk = (x, z) => !(this.onGround && this.groundAt(x, z) - this.pos.y > 0.75 && !stunned);
     let mx = this.pos.x, mz = this.pos.z;
     if (stepOk(nx, mz)) mx = nx; else this.vel.x = 0;
@@ -603,6 +618,8 @@ export class Player {
         tgt.idle = fadeOut ? still : 0;
       } else tgt.idle = still;
     }
+    // Guarda: a camada de cima (braços) domina o andar/parado quanto mais erguida estiver a guarda.
+    if (W.block) tgt.block = one ? 0 : this.guardW * 8;
     const k = 1 - Math.exp(-dt * (one ? 13 : 8));
     for (const n in W) { w[n] += ((tgt[n] ?? 0) - w[n]) * k; W[n].setEffectiveWeight(w[n]); }
     W.walk.timeScale = clamp(spd / WALK_NATURAL, 0.5, 2.2);
@@ -629,7 +646,7 @@ export class Player {
   poseStep(dt) {
     const B = this.bones;
     const spd = this.speedNow;
-    if (this.mixer && this.lie < 0.05 && this.onGround && !this.swimming) { this.updateClips(dt, spd); if (this.guardW > 0.02) this.applyGuard(); return 'clip'; }
+    if (this.mixer && this.lie < 0.05 && this.onGround && !this.swimming) { this.updateClips(dt, spd); if (this.guardW > 0.02 && !this.actions?.block) this.applyGuard(); return 'clip'; }
     if (this.mixer) { // no ar, nadando ou caído: pose procedural; os clipes voltam do parado
       for (const n in this.w) { this.w[n] = n === 'idle' ? 1 : 0; this.actions[n].setEffectiveWeight(this.w[n]); }
       this.look = null; this.idleT = 0;

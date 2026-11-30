@@ -80,7 +80,10 @@ export class Bot {
             // ronda de lado enquanto espera o momento de bater (e mantém a distância)
             inp.dir = { x: side.x * 0.7 + (d < 0.95 ? -to.x : d > 1.5 ? to.x * 0.5 : 0), z: side.z * 0.7 + (d < 0.95 ? -to.z : d > 1.5 ? to.z * 0.5 : 0) };
             if (this.cool <= 0 && d < 1.8) {
-              if (p.tryAttack(Math.random() < 0.7 ? 'punch' : 'elbow', Math.atan2(dx, dz))) {
+              const r = Math.random(), guarding = target.guardW > 0.6;
+              // contra guarda: chute (empurra); senão mistura soco, uppercut e cotovelada
+              const kind = guarding && r < 0.6 ? 'kick' : r < 0.5 ? 'punch' : r < 0.68 ? 'uppercut' : r < 0.84 ? 'elbow' : 'kick';
+              if (p.tryAttack(kind, Math.atan2(dx, dz))) {
                 this.combo--; this.cool = 0.15 + Math.random() * 0.25;
                 if (this.combo <= 0) { this.state = 'retreat'; this.stateT = 1.6 + Math.random() * 1.8; }
               }

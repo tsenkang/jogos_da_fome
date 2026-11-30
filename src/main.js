@@ -104,6 +104,8 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.code === 'KeyF') attack('punch');
   if (e.code === 'KeyE') attack('elbow');
+  if (e.code === 'KeyU') attack('uppercut');
+  if (e.code === 'KeyV') attack('kick');
   if (e.code === 'KeyR') { audio.start(); player.tryFinisher(); } // finalização: arremesso de ombro
   if (e.code === 'KeyB') { bot.hostile = !bot.hostile; hud.message(bot.hostile ? 'BOT: LUTA' : 'BOT: BONECO'); }
   const k = keys[e.code]; if (k) { input[k] = true; e.preventDefault(); } });
@@ -121,7 +123,7 @@ document.addEventListener('pointerlockerror', () => { lockFailed = true; hud.loc
 document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; hud.setLocked(locked); });
 canvas.addEventListener('mousedown', (e) => {
   dragging = true;
-  if (locked || lockFailed) attack(e.button === 2 ? 'elbow' : 'punch'); // botão esquerdo = soco, direito = cotovelada
+  if (locked || lockFailed) attack(e.button === 2 ? 'elbow' : e.button === 1 ? 'uppercut' : 'punch'); // esquerdo = soco, direito = cotovelada, do meio = uppercut
 });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 // Golpe do jogador: vira para o inimigo mais perto (mira assistida) ou para onde a câmera olha.
