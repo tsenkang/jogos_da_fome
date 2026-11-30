@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { fetchBinary } from '../world/binary.js';
 import { PLAYER, WORLD } from '../config/worldConfig.js';
 import { ARENA } from '../config/arena.js';
 
@@ -40,7 +41,7 @@ export class Player {
   }
 
   async load(url) {
-    const fbx = await new FBXLoader().loadAsync(url);
+    const fbx = new FBXLoader().parse(await fetchBinary(url), url.slice(0, url.lastIndexOf('/') + 1));
     // Escala para 1,8 m de altura (o FBX do Mixamo vem em centímetros).
     const box = new THREE.Box3().setFromObject(fbx);
     const s = PLAYER.height / (box.max.y - box.min.y);

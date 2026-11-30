@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { fetchBinary } from './binary.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const base = `${import.meta.env?.BASE_URL ?? '/'}assets/models/`;
@@ -33,7 +34,8 @@ function collect(root, test) {
  */
 export async function loadTreeModels() {
   const loader = new GLTFLoader();
-  const [ac, ok] = await Promise.all([loader.loadAsync(`${base}acacia/acacia.glb`), loader.loadAsync(`${base}oak/oaks.glb`)]);
+  const parse = async (rel) => loader.parseAsync(await fetchBinary(`${base}${rel}`), `${base}${rel.split('/')[0]}/`);
+  const [ac, ok] = await Promise.all([parse('acacia/acacia.glb'), parse('oak/oaks.glb')]);
 
   const materials = {
     acaciaBark: new THREE.MeshStandardMaterial({ map: tex(`${base}acacia/bark.jpg`), roughness: 0.95 }),
