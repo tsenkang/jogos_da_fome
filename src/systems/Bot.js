@@ -75,6 +75,8 @@ export class Bot {
           if (d > 2.3) this.state = 'approach';
           else {
             p.turnTo = Math.atan2(dx, dz);
+            // Jogador quase morto e ao alcance: finaliza (arremesso de ombro).
+            if (target.health <= 40 && d < 1.7 && Math.random() < 2.5 * dt && p.tryFinisher()) return p.update(dt, inp, 0);
             // ronda de lado enquanto espera o momento de bater (e mantém a distância)
             inp.dir = { x: side.x * 0.7 + (d < 0.95 ? -to.x : d > 1.5 ? to.x * 0.5 : 0), z: side.z * 0.7 + (d < 0.95 ? -to.z : d > 1.5 ? to.z * 0.5 : 0) };
             if (this.cool <= 0 && d < 1.8) {

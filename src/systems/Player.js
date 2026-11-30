@@ -22,7 +22,14 @@ const REACTS = {
   punch: { head: ['hitFace', 'takePunch'], body: ['hitBody', 'takePunch'] },
   elbow: { head: ['hitHead', 'hitFace'], body: ['hitBody'] },
 };
-const ONESHOTS = ['punch', 'elbow', 'hitBody', 'hitHead', 'hitFace', 'takePunch'];
+const ONESHOTS = ['punch', 'elbow', 'hitBody', 'hitHead', 'hitFace', 'takePunch', 'throwAgg', 'throwVic'];
+/**
+ * Finalização "Arremesso de ombro" (dois clipes do Mixamo feitos juntos: agressor e vítima).
+ * Os dois clipes compartilham o mesmo referencial: o jogo só precisa pôr os dois personagens
+ * no mesmo ponto/giro e tocar os dois clipes ao mesmo tempo. `t0` = onde começa (s, no clipe
+ * recortado: já é o contato, a vítima a ~1,4 m), `landing` = quando a vítima bate no chão.
+ */
+export const FINISHER = { t0: 0.35, landing: 2.2, speed: 1.0, dmg: 40, hp: 40, range: 1.9, hold: 1.1 };
 /** Parado: de vez em quando olha em volta (nervoso) ou por cima do ombro. */
 const LOOKS = ['look1', 'look2'];
 /** Clipes longos demais: a reação termina antes (o personagem já voltou à posição de luta). */
@@ -65,6 +72,7 @@ export class Player {
     this.react = null; // reação a um golpe { name, t, dur }
     this.limp = false; // caído por golpe (sem convulsão)
     this.bridges = null;
+    this.fin = null; // finalização em andamento (agressor ou vítima)
     this.guardWant = false; this.guardW = 0; this.guardBreak = 0; // guarda (bloqueio)
     this.combat = null; // efeitos do combate (som, partículas, hit-stop)
     this.dmgMul = 1; // multiplicador do dano que causa (o bot de teste bate mais fraco)
@@ -145,7 +153,7 @@ export class Player {
     for (const n in this.bones) this.last[n] = this.bones[n].quaternion.clone();
   }
 
-  get busy() { return !!(this.attack || this.react); }
+  get busy() { return !!(this.attack || this.react || this.fin); }
   get alive() { return this.deadT <= 0; }
 
   startOneShot(name, speed = 1) {
@@ -179,6 +187,88 @@ export class Player {
       best = f; bd = d;
     }
     return best;
+  }
+
+  /** Posição (cm, no espaço do FBX) do quadril do clipe no instante t. */
+  static hipsAt(clip, t) {
+    const tr = clip.tracks.find((k) => k.name.endsWith('Hips.position')), ts = tr.times, v = tr.values;
+    let i = 0;
+    while (i < ts.length - 2 && ts[i + 1] <= t) i++;
+    const k = clamp((t - ts[i]) / Math.max(1e-6, ts[i + 1] - ts[i]), 0, 1);
+    return new THREE.Vector3(v[i * 3] + (v[i * 3 + 3] - v[i * 3]) * k, v[i * 3 + 1] + (v[i * 3 + 4] - v[i * 3 + 1]) * k, v[i * 3 + 2] + (v[i * 3 + 5] - v[i * 3 + 2]) * k);
+  }
+
+  /** Dá para finalizar? (inimigo à frente, perto, com pouca vida, e nós livres). Devolve o alvo. */
+  finishTarget() {
+    if (!this.alive || this.busy || this.stun > 0 || this.frozen || !this.onGround || this.swimming || !this.actions?.throwAgg) return null;
+    const t = this.nearestEnemy(FINISHER.range, Math.cos(1.0));
+    if (!t || t.fin || t.stun > 0 || !t.onGround || t.swimming || t.health > FINISHER.hp || !t.actions?.throwVic) return null;
+    return t;
+  }
+
+  /** Finalização: este personagem é o agressor, `v` é a vítima. */
+  tryFinisher() {
+    const v = this.finishTarget();
+    if (!v) return false;
+    const F = FINISHER, ca = this.actions.throwAgg, cv = v.actions.throwVic;
+    const s = this.model.scale.x; // cm do FBX → metros
+    const A0 = Player.hipsAt(ca.getClip(), F.t0).multiplyScalar(s), V0 = Player.hipsAt(cv.getClip(), F.t0).multiplyScalar(s);
+    const ang = (x, z) => Math.atan2(x, z);
+    const theta = ang(v.pos.x - this.pos.x, v.pos.z - this.pos.z) - ang(V0.x - A0.x, V0.z - A0.z);
+    const rot = (x, z) => [x * Math.cos(theta) + z * Math.sin(theta), -x * Math.sin(theta) + z * Math.cos(theta)];
+    const [rax, raz] = rot(A0.x, A0.z), [rvx, rvz] = rot(V0.x, V0.z);
+    const T = new THREE.Vector3(this.pos.x - rax, 0, this.pos.z - raz);
+    // a vítima começa onde o clipe quer: o desvio some em ~0,3 s (sem estalo)
+    const off = new THREE.Vector3(v.pos.x - (T.x + rvx), 0, v.pos.z - (T.z + rvz));
+    const dur = (ca.getClip().duration - F.t0) / F.speed;
+    const mk = (role, who, name, other, offset) => {
+      who.attack = null; who.react = null; who.guardW = 0; who.vel.set(0, 0, 0); who.turnTo = null;
+      const a = who.actions[name]; a.reset(); a.time = F.t0; a.timeScale = F.speed; a.play();
+      who.fin = { role, name, t: 0, dur, T, theta, off: offset, other, hit: false, y: who.pos.y, s, clip: a.getClip() };
+    };
+    mk('agg', this, 'throwAgg', v, new THREE.Vector3());
+    mk('vic', v, 'throwVic', this, off);
+    this.audio?.whoosh?.(1.2);
+    return true;
+  }
+
+  /** Um quadro da finalização: os dois clipes tocam juntos, o corpo fica preso ao ponto comum. */
+  stepFinisher(dt) {
+    const f = this.fin;
+    f.t += dt;
+    this.yaw = f.theta; this.turnTo = null; this.speedNow = 0;
+    const k = Math.exp(-f.t * 9);
+    this.root.position.set(f.T.x + f.off.x * k, f.y, f.T.z + f.off.z * k);
+    // Vítima: o impacto no chão (dano e efeitos).
+    if (f.role === 'vic' && !f.hit && f.t * FINISHER.speed >= FINISHER.landing - FINISHER.t0) {
+      f.hit = true;
+      const p = this.pos.clone(); p.y += 0.3;
+      this.hurt(FINISHER.dmg, 'combat');
+      this.combat?.hit({ point: p, strength: 2.2, victim: this, attacker: f.other, blocked: false });
+    }
+    const total = f.dur + (f.role === 'vic' && this.alive ? FINISHER.hold : 0);
+    if (f.t >= total) this.endFinisher();
+    else if (f.t >= f.dur) { // clipe acabou: segura a última pose (o corpo no chão)
+      const a = this.actions[f.name]; a.paused = true;
+    }
+    this.animate(dt, false, false);
+    // A câmera e quem mais precisar seguem o corpo de verdade (o quadril se afasta do ponto comum).
+    if (this.bones.Hips) { this.bones.Hips.getWorldPosition(tmpV); this.pos.x = tmpV.x; this.pos.z = tmpV.z; }
+  }
+
+  /** Fim: o corpo passa a valer onde o quadril terminou e a pose levanta suave. */
+  endFinisher() {
+    const f = this.fin;
+    const a = this.actions[f.name]; a.paused = false;
+    const h = Player.hipsAt(f.clip, f.clip.duration).multiplyScalar(f.s);
+    const c = Math.cos(f.theta), sn = Math.sin(f.theta);
+    this.pos.x = f.T.x + h.x * c + h.z * sn; this.pos.z = f.T.z - h.x * sn + h.z * c;
+    this.pos.y = this.terrain.heightAt(this.pos.x, this.pos.z);
+    this.vel.set(0, 0, 0);
+    this.turnTo = Math.atan2(f.other.pos.x - this.pos.x, f.other.pos.z - this.pos.z);
+    this.fin = null;
+    this.forceSnap = 0.5; // levanta (ou volta ao normal) misturando a pose em 0,5 s
+    this.root.position.copy(this.pos);
   }
 
   /** O ponto toca o corpo (uma cápsula do pé à cabeça)? */
@@ -231,7 +321,7 @@ export class Player {
 
   /** Levou um golpe: bloqueio, dano, empurrão, reação coerente com o golpe, e queda em combo/golpe forte. */
   receiveHit(attacker, dmg, info = {}) {
-    if (!this.alive) return;
+    if (!this.alive || this.fin) return;
     const { weapon = 'punch', head = false, point = null, strength = 1 } = info;
     const dx = attacker.pos.x - this.pos.x, dz = attacker.pos.z - this.pos.z, d = Math.hypot(dx, dz) || 1;
     const heavy = strength > 1.2;
@@ -306,6 +396,7 @@ export class Player {
   }
 
   update(dt, input, camYaw) {
+    if (this.fin) { this.stepFinisher(dt); return; }
     if (this.deadT > 0) { this.deadT -= dt; if (this.deadT <= 0) this.respawn(); }
     const t = this.terrain;
     const stunned = this.stun > 0;
@@ -454,14 +545,18 @@ export class Player {
   /** Mistura a pose nova com a do quadro anterior quando o modo muda (clipes ⇄ procedural): sem "pulos". */
   blendPose(dt, mode) {
     const B = this.bones;
-    if (this.lastMode && mode !== this.lastMode) {
+    if ((this.lastMode && mode !== this.lastMode) || this.forceSnap) {
       this.blend = 0;
+      this.blendDur = this.forceSnap || 0.22;
+      const keepX = this.forceSnap && this.hipsRestPos;
+      this.forceSnap = 0;
       this.snap = { q: {}, hips: this.hipsLast?.clone() };
+      if (keepX && this.snap.hips) { this.snap.hips.x = this.hipsRestPos.x; this.snap.hips.z = this.hipsRestPos.z; } // o corpo já foi movido: só a pose levanta
       for (const n in this.last) this.snap.q[n] = this.last[n].clone();
     }
     this.lastMode = mode;
     if (this.snap && this.blend < 1) {
-      this.blend = Math.min(1, this.blend + dt / 0.22);
+      this.blend = Math.min(1, this.blend + dt / (this.blendDur || 0.22));
       const k = this.blend * this.blend * (3 - 2 * this.blend);
       for (const n in B) { const cur = B[n].quaternion.clone(); B[n].quaternion.copy(this.snap.q[n]).slerp(cur, k); }
       if (this.snap.hips && B.Hips) B.Hips.position.lerpVectors(this.snap.hips, B.Hips.position.clone(), k);
@@ -493,7 +588,7 @@ export class Player {
   /** Pesos dos clipes: parado, andar/correr (mistura pela velocidade), olhar em volta, golpes e reações. */
   updateClips(dt, spd) {
     const W = this.actions, w = this.w;
-    const one = this.attack?.name ?? this.react?.name ?? null;
+    const one = this.fin?.name ?? this.attack?.name ?? this.react?.name ?? null;
     this.updateLook(dt, spd, !!one);
     const tgt = {};
     if (one) tgt[one] = 1;

@@ -34,6 +34,8 @@ export class Hud {
   flash(v) { this.flashV = Math.max(this.flashV, v); }
   /** Texto grande no meio (contagem regressiva). Vazio esconde. */
   count(t) { const e = this.el('count'); e.textContent = t; e.style.opacity = t ? 1 : 0; }
+  /** Dica de ação perto do centro da tela ('' esconde). */
+  prompt(t) { const e = this.el('prompt'); if (e.textContent !== t) { e.textContent = t; e.style.opacity = t ? 1 : 0; } }
   message(t) { this.msgEl.textContent = t; this.msgT = 1.6; }
 
   update(dt) {

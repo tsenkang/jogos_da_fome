@@ -9,11 +9,13 @@ const out = {};
 for (const [name, file] of pairs) {
   const buf = fs.readFileSync(file);
   const fbx = new FBXLoader().parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), '');
-  const clip = fbx.animations[0];
+  let clip = fbx.animations[0];
+  // Clipes a dois: só o trecho útil (1,2 s … 5,0 s do original: do contato até a vítima no chão).
+  if (/^throw/.test(name)) clip = THREE.AnimationUtils.subclip(clip, name, 36, 150, 30);
   clip.name = name;
   // Sem "root motion": o quadril não anda para frente/para o lado (quem move o personagem é o jogo).
   for (const t of clip.tracks) {
-    if (/Hips\.position$/.test(t.name)) {
+    if (/Hips\.position$/.test(t.name) && !/^throw/.test(name)) { // clipes a dois (throw*) mantêm o deslocamento: ele posiciona um em relação ao outro
       const v = t.values;
       for (let i = 0; i < v.length; i += 3) { v[i] = v[0]; v[i + 2] = v[2]; }
     }

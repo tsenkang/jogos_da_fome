@@ -104,6 +104,7 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.code === 'KeyF') attack('punch');
   if (e.code === 'KeyE') attack('elbow');
+  if (e.code === 'KeyR') { audio.start(); player.tryFinisher(); } // finalização: arremesso de ombro
   if (e.code === 'KeyB') { bot.hostile = !bot.hostile; hud.message(bot.hostile ? 'BOT: LUTA' : 'BOT: BONECO'); }
   const k = keys[e.code]; if (k) { input[k] = true; e.preventDefault(); } });
 addEventListener('keyup', (e) => { const k = keys[e.code]; if (k) input[k] = false; });
@@ -183,6 +184,7 @@ function frame() {
   env.update(player.pos, w, dt);
   water.update(t, waterEnv, camera);
   combat.update(dt);
+  hud.prompt(player.finishTarget() ? 'R — FINALIZAR' : '');
   vegetation.update(player.pos);
   grass.update(player.pos, t);
   let bi = 0; for (let i = 1; i < w.length; i++) if (w[i] > w[bi]) bi = i;
