@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { fetchBinary } from '../world/binary.js';
 import { PLAYER, WORLD } from '../config/worldConfig.js';
 import { ARENA } from '../config/arena.js';
@@ -8,6 +9,12 @@ const tmpQ = new THREE.Quaternion(), tmpQ2 = new THREE.Quaternion(), tmpQ3 = new
 const clamp = THREE.MathUtils.clamp;
 // Velocidade (m/s) em que cada clipe do Mixamo foi gravado: serve para não deslizar os pés.
 const WALK_NATURAL = 1.5, RUN_NATURAL = 4.6;
+/** Golpes: clipe, dano, instantes do clipe (0..1) em que o golpe acerta, alcance (m) e reação de quem apanha. */
+export const ATTACKS = {
+  punch: { dmg: 10, hits: [0.3, 0.62], reach: 1.9, react: 'hitFace', speed: 1.35 },
+  elbow: { dmg: 16, hits: [0.42], reach: 1.6, react: 'hitHead', speed: 1.3 },
+};
+const ONESHOTS = ['punch', 'elbow', 'hitBody', 'hitHead', 'hitFace'];
 
 /**
  * Jogador: modelo Y Bot (FBX do Mixamo, sem animações embutidas → andar, correr, pular,
@@ -40,17 +47,30 @@ export class Player {
     this.lie = 0; // 0 em pé … 1 caído de costas
     this.swimLean = 0;
     this._in = new THREE.Vector3();
+    this.isBot = false;
+    this.fighters = []; // todos os lutadores (para os golpes acharem alvos)
+    this.attack = null; // golpe em andamento { name, t, dur, next }
+    this.react = null; // reação a um golpe { name, t, dur }
+    this.limp = false; // caído por golpe (sem convulsão)
   }
 
-  async load(url) {
-    const fbx = new FBXLoader().parse(await fetchBinary(url), url.slice(0, url.lastIndexOf('/') + 1));
+  /** Lê o FBX e as animações uma vez só; cada lutador usa uma cópia. */
+  static async loadAsset(url) {
+    if (Player._asset) return Player._asset;
+    const base = url.slice(0, url.lastIndexOf('/') + 1);
+    const fbx = new FBXLoader().parse(await fetchBinary(url), base);
     // Escala para 1,8 m de altura (o FBX do Mixamo vem em centímetros).
     const box = new THREE.Box3().setFromObject(fbx);
-    const s = PLAYER.height / (box.max.y - box.min.y);
-    fbx.scale.multiplyScalar(s);
+    fbx.scale.multiplyScalar(PLAYER.height / (box.max.y - box.min.y));
     fbx.updateMatrixWorld(true);
-    const b2 = new THREE.Box3().setFromObject(fbx);
-    fbx.position.y -= b2.min.y;
+    fbx.position.y -= new THREE.Box3().setFromObject(fbx).min.y;
+    const data = await (await fetch(base + 'anims.json')).json().catch(() => null);
+    return (Player._asset = { fbx, data });
+  }
+
+  async load(url, { tint = null } = {}) {
+    const { fbx: src, data } = await Player.loadAsset(url);
+    const fbx = cloneSkinned(src);
     fbx.traverse((o) => {
       if (o.isBone) {
         // O FBX traz um osso "fantasma" com o mesmo nome dentro de cada osso: vale o primeiro (o verdadeiro).
@@ -60,30 +80,102 @@ export class Player {
       if (o.isMesh || o.isSkinnedMesh) {
         o.castShadow = true;
         o.frustumCulled = false;
-        const mats = Array.isArray(o.material) ? o.material : [o.material];
-        for (const m of mats) { if (m.map) m.map.colorSpace = THREE.SRGBColorSpace; m.shininess = 20; }
+        const mats = (Array.isArray(o.material) ? o.material : [o.material]).map((m) => {
+          const c = m.clone();
+          if (c.map) c.map.colorSpace = THREE.SRGBColorSpace;
+          c.shininess = 20;
+          if (tint) c.color.set(tint);
+          return c;
+        });
+        o.material = Array.isArray(o.material) ? mats : mats[0];
       }
     });
     for (const [n, b] of Object.entries(this.bones)) this.rest[n] = b.quaternion.clone();
     this.hipsRestPos = this.bones.Hips?.position.clone();
     this.pivot.add(fbx);
     this.model = fbx;
-    await this.loadClips(url.slice(0, url.lastIndexOf('/') + 1) + 'anims.json');
+    this.setupClips(data);
     this.hasBones = !!(this.bones.Hips && this.bones.LeftUpLeg && this.bones.LeftArm);
   }
 
-  /** Andar e correr: animações do Mixamo (Standard Walk / Running), extraídas para anims.json. */
-  async loadClips(url) {
-    try {
-      const data = await (await fetch(url)).json();
-      this.mixer = new THREE.AnimationMixer(this.model);
-      this.actions = {};
-      for (const k of ['walk', 'run']) {
-        const a = this.mixer.clipAction(THREE.AnimationClip.parse(data[k]));
-        a.play(); a.setEffectiveWeight(0);
-        this.actions[k] = a;
+  /** Andar, correr, socos e reações: animações do Mixamo extraídas para anims.json. */
+  setupClips(data) {
+    this.mixer = null;
+    if (!data) return;
+    this.mixer = new THREE.AnimationMixer(this.model);
+    this.actions = {};
+    for (const k of ['walk', 'run', ...ONESHOTS]) {
+      if (!data[k]) continue;
+      const a = this.mixer.clipAction(THREE.AnimationClip.parse(data[k]));
+      if (ONESHOTS.includes(k)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
+      a.play(); a.setEffectiveWeight(0);
+      this.actions[k] = a;
+    }
+  }
+
+  get busy() { return !!(this.attack || this.react); }
+  get alive() { return this.deadT <= 0; }
+
+  startOneShot(name, speed = 1) {
+    const a = this.actions?.[name];
+    if (!a) return null;
+    a.reset(); a.timeScale = speed; a.play();
+    return { name, t: 0, dur: a.getClip().duration / speed };
+  }
+
+  /** Começa um soco ('punch') ou cotovelada ('elbow'). `aimYaw` vira o corpo para o alvo. */
+  tryAttack(kind, aimYaw = null) {
+    const spec = ATTACKS[kind];
+    if (!spec || this.busy || this.stun > 0 || this.frozen || !this.alive || this.swimming || !this.onGround || !this.mixer) return false;
+    const st = this.startOneShot(kind, spec.speed);
+    if (!st) return false;
+    if (aimYaw !== null) this.yaw = aimYaw;
+    this.attack = { ...st, next: 0 };
+    return true;
+  }
+
+  /** Alvo mais próximo à frente (para acertar o golpe e para a mira assistida). */
+  nearestEnemy(maxDist, coneCos = -1) {
+    let best = null, bd = maxDist;
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
+    for (const f of this.fighters) {
+      if (f === this || !f.alive) continue;
+      const dx = f.pos.x - this.pos.x, dz = f.pos.z - this.pos.z, d = Math.hypot(dx, dz);
+      if (d > bd || Math.abs(f.pos.y - this.pos.y) > 2) continue;
+      if (coneCos > -1 && (dx * fx + dz * fz) / (d || 1) < coneCos) continue;
+      best = f; bd = d;
+    }
+    return best;
+  }
+
+  /** Avança golpe/reação e aplica o dano nos instantes certos. */
+  updateCombat(dt) {
+    const a = this.attack;
+    if (a) {
+      a.t += dt;
+      const spec = ATTACKS[a.name];
+      while (a.next < spec.hits.length && a.t >= spec.hits[a.next] * a.dur) {
+        a.next++;
+        const target = this.nearestEnemy(spec.reach, Math.cos(1.15)); // cone de ~66° para cada lado
+        if (target) target.receiveHit(this, spec.dmg * (a.next > 1 ? 0.8 : 1), spec.react);
       }
-    } catch (e) { console.warn('Animações de andar/correr indisponíveis, usando a procedural', e); this.mixer = null; }
+      if (a.t >= a.dur) this.attack = null;
+    }
+    const r = this.react;
+    if (r) { r.t += dt; if (r.t >= r.dur) this.react = null; }
+  }
+
+  /** Levou um golpe: dano, empurrão, vira para quem bateu e toca a reação. */
+  receiveHit(attacker, dmg, reactName = 'hitBody') {
+    if (!this.alive) return;
+    this.audio?.hit();
+    const dx = attacker.pos.x - this.pos.x, dz = attacker.pos.z - this.pos.z, d = Math.hypot(dx, dz) || 1;
+    this.hurt(dmg, 'combat');
+    if (!this.alive || this.stun > 0) return;
+    this.attack = null;
+    this.yaw = Math.atan2(dx, dz); // as reações do Mixamo são de quem apanha de frente
+    this.vel.x -= (dx / d) * 3.2; this.vel.z -= (dz / d) * 3.2;
+    this.react = this.startOneShot(reactName, 1.2) ?? null;
   }
 
   spawn(x, z, yaw = this.yaw) {
@@ -91,6 +183,7 @@ export class Player {
     this.yaw = yaw;
     this.vel.set(0, 0, 0);
     this.stun = 0; this.lie = 0; this.health = 100; this.deadT = 0;
+    this.attack = null; this.react = null; this.limp = false;
     this.hud.setHealth(1);
   }
 
@@ -126,7 +219,10 @@ export class Player {
     const ix = (input.right ? 1 : 0) - (input.left ? 1 : 0);
     const iz = (input.back ? 1 : 0) - (input.fwd ? 1 : 0);
     let wantX = 0, wantZ = 0, moving = false;
-    if (!stunned && !this.frozen && this.deadT <= 0 && (ix || iz)) {
+    if (input.dir && !stunned && !this.frozen && this.deadT <= 0 && !this.busy && (input.dir.x || input.dir.z)) {
+      const l = Math.hypot(input.dir.x, input.dir.z);
+      wantX = input.dir.x / l; wantZ = input.dir.z / l; moving = true;
+    } else if (!input.dir && !stunned && !this.frozen && this.deadT <= 0 && !this.busy && (ix || iz)) {
       const l = Math.hypot(ix, iz);
       const sin = Math.sin(camYaw), cos = Math.cos(camYaw);
       // câmera olha para -Z quando camYaw = 0
@@ -157,7 +253,7 @@ export class Player {
       this.vel.y = 0;
       this.onGround = false;
     } else {
-      if (input.jump && this.onGround && !stunned && !this.frozen && this.deadT <= 0) { this.vel.y = PLAYER.jumpSpeed; this.onGround = false; }
+      if (input.jump && this.onGround && !stunned && !this.frozen && !this.busy && this.deadT <= 0) { this.vel.y = PLAYER.jumpSpeed; this.onGround = false; }
       this.vel.y += PLAYER.gravity * dt;
       this.pos.y += this.vel.y * dt;
     }
@@ -198,18 +294,20 @@ export class Player {
 
     this.speedNow = Math.hypot(this.vel.x, this.vel.z);
     if (moving) this.yaw = lerpAngle(this.yaw, Math.atan2(wantX, wantZ), 1 - Math.exp(-14 * dt));
+    this.updateCombat(dt);
     this.animate(dt, moving, stunned);
 
     this.root.position.copy(this.pos);
   }
 
   shockPlayer(inward) {
-    this.barrier.shock(this.pos.x, this.pos.y, this.pos.z);
+    this.barrier.shock(this.pos.x, this.pos.y, this.pos.z, this.isBot);
     this.vel.set(inward.x * ARENA.knockbackSpeed, ARENA.knockbackLift, inward.z * ARENA.knockbackSpeed);
     this.onGround = false;
     this.pos.y += 0.05;
     this.stun = ARENA.stunTime;
     this.stunAge = 0;
+    this.attack = null; this.react = null; this.limp = false;
     this.swimming = false;
     this.facingOut = Math.atan2(-inward.x, -inward.z); // olhando para o campo
     this.yaw = this.facingOut;
@@ -217,13 +315,16 @@ export class Player {
     this.lieDir = 1;
   }
 
-  hurt(n) {
+  hurt(n, cause = 'shock') {
     if (n <= 0) return;
     this.health = Math.max(0, this.health - n);
     this.hud.setHealth(this.health / 100);
     if (this.health <= 0 && this.deadT <= 0) {
       this.deadT = 3.5;
       this.stun = Math.max(this.stun, 3.5);
+      this.stunAge = 0;
+      this.limp = cause === 'combat';
+      this.attack = null; this.react = null;
       this.hud.message('VOCÊ CAIU');
     }
   }
@@ -249,14 +350,18 @@ export class Player {
     // Andar/correr no chão: toca os clipes do Mixamo (peso e velocidade seguem a velocidade real).
     const clips = this.mixer && this.lie < 0.05 && this.onGround && !this.swimming && spd > 0.3;
     if (this.mixer) {
-      const { walk, run } = this.actions;
+      const W = this.actions, one = this.lie < 0.05 && this.onGround && !this.swimming ? (this.attack?.name ?? this.react?.name) : null;
+      for (const k of ONESHOTS) W[k]?.setEffectiveWeight(k === one ? 1 : 0);
+      if (one) { W.walk.setEffectiveWeight(0); W.run.setEffectiveWeight(0); this.mixer.update(dt); return; }
       if (clips) {
         const r = clamp((spd - PLAYER.walkSpeed * 1.1) / (PLAYER.walkSpeed * PLAYER.sprintMultiplier * 0.85 - PLAYER.walkSpeed * 1.1), 0, 1);
-        walk.setEffectiveWeight(1 - r); run.setEffectiveWeight(r);
-        walk.timeScale = clamp(spd / WALK_NATURAL, 0.5, 2.2);
-        run.timeScale = clamp(spd / RUN_NATURAL, 0.6, 1.8);
-      } else { walk.setEffectiveWeight(0); run.setEffectiveWeight(0); }
-      if (clips) { this.mixer.update(dt); return; }
+        W.walk.setEffectiveWeight(1 - r); W.run.setEffectiveWeight(r);
+        W.walk.timeScale = clamp(spd / WALK_NATURAL, 0.5, 2.2);
+        W.run.timeScale = clamp(spd / RUN_NATURAL, 0.6, 1.8);
+        this.mixer.update(dt);
+        return;
+      }
+      W.walk.setEffectiveWeight(0); W.run.setEffectiveWeight(0);
     }
 
     // Reset aos ossos de repouso (pose procedural: parado, no ar, nadando, caído).
@@ -273,7 +378,7 @@ export class Player {
 
     if (this.lie > 0.05) {
       // Choque: convulsão (braços e pernas tremendo) enquanto caído.
-      const tt = performance.now() / 1000, shake = this.stunAge < 0.9 ? 1 : 0.25;
+      const tt = performance.now() / 1000, shake = this.limp ? 0.04 : (this.stunAge < 0.9 ? 1 : 0.25);
       const j = (a, f) => Math.sin(tt * f + a) * Math.sin(tt * f * 0.37 + a * 2);
       this.pose('Spine', j(0, 71) * 0.25 * shake + 0.25, j(1, 53) * 0.2 * shake);
       this.pose('Head', j(2, 83) * 0.3 * shake, j(3, 61) * 0.25 * shake);

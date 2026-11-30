@@ -48,10 +48,9 @@ export class Barrier {
   }
 
   /** Dispara os efeitos do choque no ponto de contato (cx, cy, cz). */
-  shock(cx, cy, cz) {
+  shock(cx, cy, cz, silent = false) {
     this.audio.zap();
-    this.hud.flash(1);
-    this.hud.message('⚡ CAMPO DE FORÇA');
+    if (!silent) { this.hud.flash(1); this.hud.message('⚡ CAMPO DE FORÇA'); }
     this.light.position.set(cx, cy + 1.5, cz);
     this.light.intensity = 900;
     this.flashT = 0.45;

@@ -1,12 +1,12 @@
 // Extrai as animações dos FBX do Mixamo para um JSON pequeno (public/assets/models/anims.json).
-// Uso: node scripts/extract-anims.mjs walk.fbx run.fbx
+// Uso: node scripts/extract-anims.mjs walk=walk.fbx run=run.fbx punch=punch.fbx ...
 import fs from 'fs';
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 
-const [walkFile, runFile] = process.argv.slice(2);
+const pairs = process.argv.slice(2).map((a) => a.split('='));
 const out = {};
-for (const [name, file] of [['walk', walkFile], ['run', runFile]]) {
+for (const [name, file] of pairs) {
   const buf = fs.readFileSync(file);
   const fbx = new FBXLoader().parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), '');
   const clip = fbx.animations[0];

@@ -77,4 +77,19 @@ export class AudioFx {
     g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
     o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + 0.3);
   }
+
+  /** Pancada de soco: ruído abafado + "tum" grave. */
+  hit() {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource(); src.buffer = this.noiseBuf;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.7, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+    src.connect(lp).connect(g).connect(ctx.destination); src.start(t); src.stop(t + 0.16);
+    const o = ctx.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.14);
+    const og = ctx.createGain(); og.gain.setValueAtTime(0.7, t); og.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+    o.connect(og).connect(ctx.destination); o.start(t); o.stop(t + 0.2);
+  }
 }

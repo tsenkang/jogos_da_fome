@@ -12,6 +12,7 @@ import { Barrier } from './systems/Barrier.js';
 import { AudioFx } from './systems/AudioFx.js';
 import { Player } from './systems/Player.js';
 import { Hud } from './ui/Hud.js';
+import { Bot } from './systems/Bot.js';
 import { loadTreeModels } from './world/TreeModels.js';
 import { buildCornucopia, CORNUCOPIA } from './world/Cornucopia.js';
 import { PHOTO_TEXTURES } from './config/photoAssets.js';
@@ -64,6 +65,14 @@ const start = corn.starts[Math.floor(corn.starts.length * 0.5)];
 player.spawnPoint = start;
 player.spawn(start.x, start.z, start.yaw);
 
+// Bot de teste: numa plataforma ao lado, na frente da Cornucópia.
+const bot = new Bot({ terrain, collisions, barrier, audio });
+await bot.load(`${import.meta.env.BASE_URL}assets/models/Y_Bot.fbx`);
+scene.add(bot.p.root);
+const bs = corn.starts[(corn.starts.indexOf(start) + 3) % corn.starts.length];
+bot.spawn(bs.x, bs.z, bs.yaw);
+player.fighters = bot.p.fighters = [player, bot.p];
+
 hud.buildMinimap(terrain);
 hud.setProgress(1);
 hud.hideLoading();
@@ -71,14 +80,30 @@ hud.hideLoading();
 // ---------------- Controles ----------------
 const input = { fwd: false, back: false, left: false, right: false, sprint: false, jump: false };
 const keys = { KeyW: 'fwd', ArrowUp: 'fwd', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', ShiftLeft: 'sprint', ShiftRight: 'sprint', Space: 'jump' };
-addEventListener('keydown', (e) => { const k = keys[e.code]; if (k) { input[k] = true; e.preventDefault(); } });
+addEventListener('keydown', (e) => {
+  if (e.repeat) return;
+  if (e.code === 'KeyF') attack('punch');
+  if (e.code === 'KeyE') attack('elbow');
+  if (e.code === 'KeyB') { bot.hostile = !bot.hostile; hud.message(bot.hostile ? 'BOT: LUTA' : 'BOT: BONECO'); }
+  const k = keys[e.code]; if (k) { input[k] = true; e.preventDefault(); } });
 addEventListener('keyup', (e) => { const k = keys[e.code]; if (k) input[k] = false; });
 // A câmera nasce atrás do jogador, olhando para o centro da arena (camYaw = 0 → câmera ao sul, olhando para o norte).
 let camYaw = Math.atan2(player.pos.x, player.pos.z), camPitch = 0.28, camDist = 5.2;
 let locked = false, dragging = false;
 canvas.addEventListener('click', () => { audio.start(); if (!locked) canvas.requestPointerLock?.(); });
 document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; hud.setLocked(locked); });
-canvas.addEventListener('mousedown', () => { dragging = true; });
+canvas.addEventListener('mousedown', (e) => {
+  dragging = true;
+  if (locked) attack(e.button === 2 ? 'elbow' : 'punch'); // botão esquerdo = soco, direito = cotovelada
+});
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+// Golpe do jogador: vira para o inimigo mais perto (mira assistida) ou para onde a câmera olha.
+function attack(kind) {
+  audio.start();
+  const near = player.nearestEnemy(4);
+  const yaw = near ? Math.atan2(near.pos.x - player.pos.x, near.pos.z - player.pos.z) : camYaw + Math.PI;
+  player.tryAttack(kind, yaw);
+}
 addEventListener('mouseup', () => { dragging = false; });
 addEventListener('mousemove', (e) => {
   if (!locked && !dragging) return;
@@ -93,7 +118,7 @@ let countdown = 6;
 player.frozen = true;
 let lastShown = -1;
 const startGames = () => { countdown = 0; player.frozen = false; hud.count('QUE OS JOGOS COMECEM!'); setTimeout(() => hud.count(''), 2200); audio.cannon(); };
-window.__game = { startGames, corn, player, terrain, barrier, ARENA, THREE, camera, setCam: (y, p) => { camYaw = y; camPitch = p; }, input, scene, renderer };
+window.__game = { bot, startGames, corn, player, terrain, barrier, ARENA, THREE, camera, setCam: (y, p) => { camYaw = y; camPitch = p; }, input, scene, renderer };
 
 // ---------------- Laço principal ----------------
 let last = performance.now();
@@ -110,6 +135,10 @@ function frame() {
     else if (shown !== lastShown) { lastShown = shown; hud.count(String(shown)); audio.beep(shown === 1); }
   }
   player.update(dt, input, camYaw);
+  bot.update(dt, player);
+  // Os lutadores não se atravessam.
+  { const dx = bot.p.pos.x - player.pos.x, dz = bot.p.pos.z - player.pos.z, d = Math.hypot(dx, dz);
+    if (d < 0.85 && d > 1e-4 && bot.p.alive && player.alive) { const k = (0.85 - d) / 2 / d; player.pos.x -= dx * k; player.pos.z -= dz * k; bot.p.pos.x += dx * k; bot.p.pos.z += dz * k; } }
   barrier.update(dt, player.pos);
 
   // Câmera em terceira pessoa (a câmera do jogo olha para -Z quando camYaw = 0).
