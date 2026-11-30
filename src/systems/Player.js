@@ -12,8 +12,8 @@ const WALK_NATURAL = 1.5, RUN_NATURAL = 4.6;
 /** Golpes: clipe, dano, instantes do clipe (0..1) em que o golpe acerta, alcance (m) e reação de quem apanha. */
 export const ATTACKS = {
   // reacts: reações possíveis de quem apanha, uma lista por golpe (sorteia uma, coerente com o golpe).
-  punch: { dmg: 10, hits: [0.3, 0.62], reach: 1.9, reacts: [['hitFace', 'takePunch'], ['takePunch', 'hitBody', 'hitFace']], speed: 1.35 },
-  elbow: { dmg: 16, hits: [0.42], reach: 1.6, reacts: [['hitHead', 'hitHead', 'hitBody']], speed: 1.3 },
+  punch: { dmg: 10, hits: [0.3, 0.62], reach: 1.9, reacts: [['hitFace', 'takePunch'], ['takePunch', 'hitBody', 'hitFace']], speed: 1.35, cooldown: 0.6 },
+  elbow: { dmg: 16, hits: [0.42], reach: 1.6, reacts: [['hitHead', 'hitHead', 'hitBody']], speed: 1.3, cooldown: 0.9 },
 };
 const ONESHOTS = ['punch', 'elbow', 'hitBody', 'hitHead', 'hitFace', 'takePunch'];
 /** Parado: de vez em quando olha em volta (nervoso) ou por cima do ombro. */
@@ -58,6 +58,7 @@ export class Player {
     this.react = null; // reação a um golpe { name, t, dur }
     this.limp = false; // caído por golpe (sem convulsão)
     this.bridges = null;
+    this.attackCool = 0; // espera (s) até poder bater de novo
     this.turnTo = null; // direção para onde o corpo gira durante golpes e reações
   }
 
@@ -147,7 +148,7 @@ export class Player {
   /** Começa um soco ('punch') ou cotovelada ('elbow'). `aimYaw` vira o corpo para o alvo. */
   tryAttack(kind, aimYaw = null) {
     const spec = ATTACKS[kind];
-    if (!spec || this.busy || this.stun > 0 || this.frozen || !this.alive || this.swimming || !this.onGround || !this.mixer) return false;
+    if (!spec || this.attackCool > 0 || this.busy || this.stun > 0 || this.frozen || !this.alive || this.swimming || !this.onGround || !this.mixer) return false;
     const st = this.startOneShot(kind, spec.speed);
     if (!st) return false;
     if (aimYaw !== null) this.turnTo = aimYaw; // gira aos poucos, sem estalo
@@ -180,8 +181,9 @@ export class Player {
         const target = this.nearestEnemy(spec.reach, Math.cos(1.15)); // cone de ~66° para cada lado
         if (target) target.receiveHit(this, spec.dmg * (a.next > 1 ? 0.8 : 1), spec.reacts[Math.min(a.next - 1, spec.reacts.length - 1)]);
       }
-      if (a.t >= a.dur) this.attack = null;
+      if (a.t >= a.dur) { this.attack = null; this.attackCool = spec.cooldown; }
     }
+    if (this.attackCool > 0) this.attackCool -= dt;
     const r = this.react;
     if (r) { r.t += dt; if (r.t >= r.dur) this.react = null; }
   }
@@ -193,6 +195,7 @@ export class Player {
     const dx = attacker.pos.x - this.pos.x, dz = attacker.pos.z - this.pos.z, d = Math.hypot(dx, dz) || 1;
     this.hurt(dmg, 'combat');
     if (!this.alive || this.stun > 0) return;
+    if (this.attack) this.attackCool = 0.35; // golpe cortado por uma pancada: espera curta
     this.attack = null;
     this.turnTo = Math.atan2(dx, dz); // as reações do Mixamo são de quem apanha de frente: gira aos poucos
     this.vel.x -= (dx / d) * 2.4; this.vel.z -= (dz / d) * 2.4;
