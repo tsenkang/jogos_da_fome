@@ -15,6 +15,8 @@ export const ATTACKS = {
   elbow: { dmg: 16, hits: [0.42], reach: 1.6, react: 'hitHead', speed: 1.3 },
 };
 const ONESHOTS = ['punch', 'elbow', 'hitBody', 'hitHead', 'hitFace'];
+/** Parado: de vez em quando olha em volta (nervoso) ou por cima do ombro. */
+const LOOKS = ['look1', 'look2'];
 
 /**
  * Jogador: modelo Y Bot (FBX do Mixamo, sem animações embutidas → andar, correr, pular,
@@ -112,13 +114,20 @@ export class Player {
     if (!data) return;
     this.mixer = new THREE.AnimationMixer(this.model);
     this.actions = {};
-    for (const k of ['walk', 'run', ...ONESHOTS]) {
+    this.w = {}; // peso atual de cada clipe (muda aos poucos: transições suaves)
+    for (const k of ['idle', 'walk', 'run', ...ONESHOTS, ...LOOKS]) {
       if (!data[k]) continue;
       const a = this.mixer.clipAction(THREE.AnimationClip.parse(data[k]));
-      if (ONESHOTS.includes(k)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
-      a.play(); a.setEffectiveWeight(0);
+      if (ONESHOTS.includes(k) || LOOKS.includes(k)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
+      a.play();
+      this.w[k] = k === 'idle' ? 1 : 0;
+      a.setEffectiveWeight(this.w[k]);
       this.actions[k] = a;
     }
+    this.look = null; this.idleT = 0; this.nextLook = 3 + Math.random() * 3;
+    this.snap = null; this.blend = 1; this.lastMode = null;
+    this.last = {};
+    for (const n in this.bones) this.last[n] = this.bones[n].quaternion.clone();
   }
 
   get busy() { return !!(this.attack || this.react); }
@@ -354,22 +363,81 @@ export class Player {
     this.model.position.y = this.lie * 0.0;
     this.pivot.position.y = this.lie * 0.45 + this.swimLean * 0.2;
 
-    const spd = this.speedNow;
-    // Andar/correr no chão: toca os clipes do Mixamo (peso e velocidade seguem a velocidade real).
-    const clips = this.mixer && this.lie < 0.05 && this.onGround && !this.swimming && spd > 0.3;
-    if (this.mixer) {
-      const W = this.actions, one = this.lie < 0.05 && this.onGround && !this.swimming ? (this.attack?.name ?? this.react?.name) : null;
-      for (const k of ONESHOTS) W[k]?.setEffectiveWeight(k === one ? 1 : 0);
-      if (one) { W.walk.setEffectiveWeight(0); W.run.setEffectiveWeight(0); this.mixer.update(dt); return; }
-      if (clips) {
-        const r = clamp((spd - PLAYER.walkSpeed * 1.1) / (PLAYER.walkSpeed * PLAYER.sprintMultiplier * 0.85 - PLAYER.walkSpeed * 1.1), 0, 1);
-        W.walk.setEffectiveWeight(1 - r); W.run.setEffectiveWeight(r);
-        W.walk.timeScale = clamp(spd / WALK_NATURAL, 0.5, 2.2);
-        W.run.timeScale = clamp(spd / RUN_NATURAL, 0.6, 1.8);
-        this.mixer.update(dt);
-        return;
+    this.blendPose(dt, this.poseStep(dt));
+  }
+
+  /** Mistura a pose nova com a do quadro anterior quando o modo muda (clipes ⇄ procedural): sem "pulos". */
+  blendPose(dt, mode) {
+    const B = this.bones;
+    if (this.lastMode && mode !== this.lastMode) {
+      this.blend = 0;
+      this.snap = { q: {}, hips: this.hipsLast?.clone() };
+      for (const n in this.last) this.snap.q[n] = this.last[n].clone();
+    }
+    this.lastMode = mode;
+    if (this.snap && this.blend < 1) {
+      this.blend = Math.min(1, this.blend + dt / 0.22);
+      const k = this.blend * this.blend * (3 - 2 * this.blend);
+      for (const n in B) { const cur = B[n].quaternion.clone(); B[n].quaternion.copy(this.snap.q[n]).slerp(cur, k); }
+      if (this.snap.hips && B.Hips) B.Hips.position.lerpVectors(this.snap.hips, B.Hips.position.clone(), k);
+    }
+    for (const n in B) this.last[n].copy(B[n].quaternion);
+    if (B.Hips) (this.hipsLast ??= new THREE.Vector3()).copy(B.Hips.position);
+  }
+
+  /** Em pé e parado de vez em quando olha em volta. */
+  updateLook(dt, spd, busy) {
+    const act = this.actions;
+    if (this.look) {
+      this.look.t += dt;
+      if (spd > 0.3 || busy || this.stun > 0) { this.look = null; this.idleT = 0; this.nextLook = 3 + Math.random() * 4; }
+      else if (this.look.t >= this.look.dur) { this.look = null; this.idleT = 0; this.nextLook = 4 + Math.random() * 6; }
+      return;
+    }
+    if (spd < 0.2 && !busy && this.stun <= 0 && this.alive) {
+      this.idleT += dt;
+      if (this.idleT > this.nextLook) {
+        const name = LOOKS[(Math.random() * LOOKS.length) | 0];
+        if (!act[name]) return;
+        act[name].reset(); act[name].timeScale = 1; act[name].play();
+        this.look = { name, t: 0, dur: act[name].getClip().duration };
       }
-      W.walk.setEffectiveWeight(0); W.run.setEffectiveWeight(0);
+    } else this.idleT = 0;
+  }
+
+  /** Pesos dos clipes: parado, andar/correr (mistura pela velocidade), olhar em volta, golpes e reações. */
+  updateClips(dt, spd) {
+    const W = this.actions, w = this.w;
+    const one = this.attack?.name ?? this.react?.name ?? null;
+    this.updateLook(dt, spd, !!one);
+    const tgt = {};
+    if (one) tgt[one] = 1;
+    else {
+      const m = clamp((spd - 0.15) / 0.7, 0, 1); // 0 = parado … 1 = andando
+      const r = clamp((spd - PLAYER.walkSpeed * 1.1) / (PLAYER.walkSpeed * PLAYER.sprintMultiplier * 0.85 - PLAYER.walkSpeed * 1.1), 0, 1);
+      tgt.walk = m * (1 - r); tgt.run = m * r;
+      const still = 1 - m;
+      if (this.look) {
+        const fadeOut = this.look.t > this.look.dur - 0.7;
+        tgt[this.look.name] = fadeOut ? 0 : still;
+        tgt.idle = fadeOut ? still : 0;
+      } else tgt.idle = still;
+    }
+    const k = 1 - Math.exp(-dt * (one ? 22 : 9));
+    for (const n in W) { w[n] += ((tgt[n] ?? 0) - w[n]) * k; W[n].setEffectiveWeight(w[n]); }
+    W.walk.timeScale = clamp(spd / WALK_NATURAL, 0.5, 2.2);
+    W.run.timeScale = clamp(spd / RUN_NATURAL, 0.6, 1.8);
+    this.mixer.update(dt);
+  }
+
+  /** Calcula a pose do quadro. Devolve 'clip' (animações do Mixamo) ou 'proc' (feita por código). */
+  poseStep(dt) {
+    const B = this.bones;
+    const spd = this.speedNow;
+    if (this.mixer && this.lie < 0.05 && this.onGround && !this.swimming) { this.updateClips(dt, spd); return 'clip'; }
+    if (this.mixer) { // no ar, nadando ou caído: pose procedural; os clipes voltam do parado
+      for (const n in this.w) { this.w[n] = n === 'idle' ? 1 : 0; this.actions[n].setEffectiveWeight(this.w[n]); }
+      this.look = null; this.idleT = 0;
     }
 
     // Reset aos ossos de repouso (pose procedural: parado, no ar, nadando, caído).
@@ -398,7 +466,7 @@ export class Player {
       this.pose('RightUpLeg', -0.3 + j(11, 69) * 0.6 * shake, 0.2);
       this.pose('LeftLeg', 0.5 + j(12, 91) * 0.5 * shake);
       this.pose('RightLeg', 0.7 + j(13, 79) * 0.5 * shake);
-      return;
+      return 'proc';
     }
 
     // Braços descem da pose em T (≈ 72°) e balançam contra as pernas.
@@ -431,6 +499,7 @@ export class Player {
       this.pose('LeftForeArm', -(0.25 + gait * 0.9));
       this.pose('RightForeArm', -(0.25 + gait * 0.9));
     }
+    return 'proc';
   }
 }
 

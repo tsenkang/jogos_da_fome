@@ -25,5 +25,12 @@ for (const [name, file] of pairs) {
   out[name] = j;
   console.log(name, clip.duration.toFixed(2) + 's', clip.tracks.length, 'tracks', clip.tracks.slice(0, 3).map((t) => t.name));
 }
+// "idle": primeiro quadro de look1 mantido parado (base de quando o personagem está em pé, sem fazer nada).
+if (out.look1) {
+  const idle = JSON.parse(JSON.stringify(out.look1));
+  idle.name = 'idle'; idle.duration = 1; idle.uuid = undefined;
+  for (const t of idle.tracks) { const n = t.values.length / t.times.length; t.values = [...t.values.slice(0, n), ...t.values.slice(0, n)]; t.times = [0, 1]; }
+  out.idle = idle;
+}
 fs.writeFileSync('public/assets/models/anims.json', JSON.stringify(out));
 console.log(fs.statSync('public/assets/models/anims.json').size / 1024 | 0, 'KB');
