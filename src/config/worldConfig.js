@@ -43,8 +43,8 @@ export const PLAYER = {
 
 export const RENDER = {
   far: 2600,
-  shadowMapSize: 2048,
-  shadowRange: 90,
+  shadowMapSize: 1536,
+  shadowRange: 70,
   treeViewDistance: 520,
 };
 

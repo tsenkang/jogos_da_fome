@@ -8,7 +8,10 @@ import { yieldToBrowser } from './yieldToBrowser.js';
 
 /** Fator sobre as densidades dos biomas: os modelos novos são bem mais pesados que os simples. */
 const DENSITY = 0.7;
-const SPACING = 8; // 1 candidato a cada 64 m²
+const SPACING = 8;
+/** Bloco de recorte (m), alcance das árvores / plantas pequenas (m) e até onde as árvores projetam sombra (m). */
+const CELL = 100, VIEW = 430, SMALL_VIEW = 150, SHADOW_VIEW = 75;
+const SMALL = new Set(['bush', 'shrub', 'dryShrub', 'banana', 'rock', 'camelthorn']); // 1 candidato a cada 64 m²
 const SNOW_LINE = 150;
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), S = new THREE.Vector3();
 
@@ -138,6 +141,7 @@ export class Vegetation {
     this.group = new THREE.Group();
     this.group.name = 'vegetation';
     this.count = 0;
+    this.meshes = [];
     this.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, flatShading: true });
   }
 
@@ -196,23 +200,35 @@ export class Vegetation {
     for (const [type, e] of Object.entries(built)) {
       if (!e.items.length) continue;
       if (e.variants) {
-        // Modelos GLB das espécies: um InstancedMesh por peça (tronco, folhas…) de cada variante.
+        // Modelos GLB das espécies. Cada variante é dividida em blocos de CELL m: o recorte da câmera
+        // e a sombra funcionam por bloco, e `update()` liga/desliga bloco e sombra pela distância.
+        const small = SMALL.has(type);
         e.variants.forEach((v, vi) => {
-          const items = e.items.filter((it) => it.variant === vi);
-          if (!items.length) return;
-          v.parts.forEach((pt) => {
-            const mesh = new THREE.InstancedMesh(pt.geometry, pt.material, items.length);
-            mesh.castShadow = !e.noShadow; mesh.receiveShadow = !pt.leaf;
-            items.forEach((it, i) => {
-              const sc = it.s;
-              M.compose(V.set(it.x, it.y, it.z), Q.setFromEuler(E.set(0, it.ry, 0)), S.set(sc, sc, sc));
-              mesh.setMatrixAt(i, M);
-              if (pt === v.parts[0] && e.trunk > 0) this.collisions?.addCircle(it.x, it.z, e.trunk * sc, type);
+          const cells = new Map();
+          for (const it of e.items) {
+            if (it.variant !== vi) continue;
+            const key = `${Math.floor(it.x / CELL)},${Math.floor(it.z / CELL)}`;
+            if (!cells.has(key)) cells.set(key, []);
+            cells.get(key).push(it);
+          }
+          for (const items of cells.values()) {
+            v.parts.forEach((pt, pi) => {
+              const mesh = new THREE.InstancedMesh(pt.geometry, pt.material, items.length);
+              mesh.castShadow = false; // só os blocos perto ligam a sombra (update)
+              mesh.receiveShadow = !pt.leaf;
+              items.forEach((it, i) => {
+                M.compose(V.set(it.x, it.y, it.z), Q.setFromEuler(E.set(0, it.ry, 0)), S.set(it.s, it.s, it.s));
+                mesh.setMatrixAt(i, M);
+                if (pi === 0 && e.trunk > 0) this.collisions?.addCircle(it.x, it.z, e.trunk * it.s, type);
+              });
+              mesh.computeBoundingSphere();
+              mesh.userData.maxDist = small ? SMALL_VIEW : VIEW;
+              mesh.userData.shadow = !small;
+              this.meshes.push(mesh);
+              this.group.add(mesh);
             });
-            mesh.computeBoundingSphere();
-            this.group.add(mesh);
-          });
-          this.count += items.length;
+          }
+          this.count += e.items.filter((it) => it.variant === vi).length;
         });
         continue;
       }
@@ -231,6 +247,18 @@ export class Vegetation {
       mesh.computeBoundingSphere();
       this.group.add(mesh);
       this.count += e.items.length;
+    }
+  }
+
+  /** A cada quadro: some o que está longe e deixa só as árvores perto projetarem sombra. */
+  update(p) {
+    for (const m of this.meshes) {
+      const bs = m.boundingSphere;
+      const d = Math.hypot(bs.center.x - p.x, bs.center.z - p.z) - bs.radius;
+      const vis = d < m.userData.maxDist;
+      if (m.visible !== vis) m.visible = vis;
+      const sh = vis && m.userData.shadow && d < SHADOW_VIEW;
+      if (m.castShadow !== sh) m.castShadow = sh;
     }
   }
 }

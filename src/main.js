@@ -14,14 +14,15 @@ import { Player } from './systems/Player.js';
 import { Hud } from './ui/Hud.js';
 import { Bot } from './systems/Bot.js';
 import { Bridges } from './world/Bridges.js';
-import { loadTreeModels } from './world/TreeModels.js';
+import { loadTreeModels, loadGrassModels } from './world/TreeModels.js';
+import { Grass } from './world/Grass.js';
 import { buildCornucopia, CORNUCOPIA } from './world/Cornucopia.js';
 import { PHOTO_TEXTURES } from './config/photoAssets.js';
 
 const hud = new Hud();
 const canvas = document.getElementById('game');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 const scene = new THREE.Scene();
@@ -45,6 +46,9 @@ scene.add(terrain.buildMesh({}, [], photos));
 
 const water = new Water({ renderer, terrain }); // oceano FFT do pacote da água
 scene.add(water.mesh);
+// Desempenho: reflexo só do céu (o planar desenha a cena duas vezes) e malha de ondas mais leve.
+water.setReflection?.('sky');
+water.setQuality?.('baixo');
 // "Ambiente" que a água lê (sol e céu), ligado ao meu céu/neblina.
 const waterEnv = {
   scene, sky: env.sky, sunDir: env.sunDir,
@@ -59,6 +63,9 @@ const models = await loadTreeModels((p) => hud.setProgress(0.55 + p * 0.25)).cat
 const vegetation = new Vegetation({ terrain, generator, collisions, models, bridges });
 await vegetation.build((p) => hud.setProgress(0.55 + p * 0.3));
 scene.add(vegetation.group);
+const grassModels = await loadGrassModels().catch((e) => { console.warn('Capim indisponível', e); return {}; });
+const grass = new Grass({ terrain, bridges, models: grassModels });
+scene.add(grass.group);
 
 const corn = buildCornucopia(terrain, collisions, terrain.heightAt(0, 0));
 scene.add(corn.group);
@@ -163,6 +170,8 @@ function frame() {
   terrain.weightsAt(player.pos.x, player.pos.z, w);
   env.update(player.pos, w, dt);
   water.update(t, waterEnv, camera);
+  vegetation.update(player.pos);
+  grass.update(player.pos, t);
   let bi = 0; for (let i = 1; i < w.length; i++) if (w[i] > w[bi]) bi = i;
   hud.setBiome(bi);
   hud.update(dt);

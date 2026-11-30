@@ -63,3 +63,18 @@ export async function loadTreeModels(onProgress) {
   }));
   return out;
 }
+
+/** Capim (grass_1.glb): um tapete de capim (`base`) e uma touceira de juncos (`reeds`), com a base em y = 0. */
+export async function loadGrassModels() {
+  const gltf = await new GLTFLoader().parseAsync(await fetchBinary(`${base}grass_1.glb`), base);
+  const all = parts(gltf);
+  const find = (re) => all.find((p) => re.test(p.material.name));
+  const norm = (pt) => {
+    pt.geometry.computeBoundingBox();
+    const b = pt.geometry.boundingBox;
+    pt.geometry.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2);
+    return pt;
+  };
+  const baseP = find(/base/i), reedsP = find(/reed/i);
+  return { base: baseP ? norm(baseP) : null, reeds: reedsP ? norm(reedsP) : null };
+}
