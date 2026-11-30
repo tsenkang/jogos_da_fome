@@ -22,7 +22,7 @@ export const WORLD = {
   // Quanto a faixa de praia/mar da borda encolheu em relação ao mapa grande.
   coastScale: 0.22,
   // Altura extra das montanhas do norte (era 280 no mapa grande).
-  taigaPeak: 60,
+  taigaPeak: 95,
   // Sem falésias do litoral norte (era do mapa antigo).
   northCliffs: null,
 };

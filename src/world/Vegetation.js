@@ -127,7 +127,8 @@ const ROCK_TINT = {
  * um InstancedMesh por tipo. Troncos grossos e pedras viram colisão.
  */
 export class Vegetation {
-  constructor({ terrain, generator, collisions, models = null }) {
+  constructor({ terrain, generator, collisions, models = null, bridges = null }) {
+    this.bridges = bridges;
     this.models = models;
     this.terrain = terrain;
     this.gen = generator;
@@ -179,6 +180,7 @@ export class Vegetation {
         if (spec.nearWater && h > 6 && this.gen.distanceToRiver(px, pz) > 80) continue;
         // Deixa a ilha do centro e a beira do lago limpas (futura Cornucópia).
         if (Math.hypot(px, pz) < WORLD.lake.islandRadius + 16) continue;
+        if (this.bridges && this.bridges.distanceTo(px, pz) < 5) continue; // cabeceiras das pontes livres
         const s = isRock ? 0.6 + rnd() ** 2 * 2.6 : 0.8 + rnd() * 0.5;
         const entry = get(spec.type);
         const variant = entry.variants ? Math.floor(rnd() * entry.variants.length) : -1;

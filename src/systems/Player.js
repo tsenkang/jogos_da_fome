@@ -52,6 +52,14 @@ export class Player {
     this.attack = null; // golpe em andamento { name, t, dur, next }
     this.react = null; // reação a um golpe { name, t, dur }
     this.limp = false; // caído por golpe (sem convulsão)
+    this.bridges = null;
+  }
+
+  /** Chão sob (x, z): o terreno, ou o tabuleiro de uma ponte quando o corpo está em cima dela. */
+  groundAt(x, z) {
+    const g = this.terrain.heightAt(x, z);
+    const d = this.bridges?.deckHeightAt(x, z);
+    return d != null && this.pos.y >= d - 0.7 ? Math.max(g, d) : g;
   }
 
   /** Lê o FBX e as animações uma vez só; cada lutador usa uma cópia. */
@@ -230,7 +238,7 @@ export class Player {
       wantZ = (-ix * sin + iz * cos) / l;
       moving = true;
     }
-    const ground = t.heightAt(this.pos.x, this.pos.z);
+    const ground = this.groundAt(this.pos.x, this.pos.z);
     const depth = WORLD.waterLevel - ground;
     this.swimming = depth > 0.9 && this.pos.y <= WORLD.waterLevel + 0.1;
 
@@ -260,7 +268,7 @@ export class Player {
 
     // --- Deslocamento horizontal com colisão e paredões ---
     const nx = this.pos.x + this.vel.x * dt, nz = this.pos.z + this.vel.z * dt;
-    const stepOk = (x, z) => !(this.onGround && t.heightAt(x, z) - this.pos.y > 0.75 && !stunned);
+    const stepOk = (x, z) => !(this.onGround && this.groundAt(x, z) - this.pos.y > 0.75 && !stunned);
     let mx = this.pos.x, mz = this.pos.z;
     if (stepOk(nx, mz)) mx = nx; else this.vel.x = 0;
     if (stepOk(mx, nz)) mz = nz; else this.vel.z = 0;
@@ -268,7 +276,7 @@ export class Player {
     this.collisions.resolve(this.pos, PLAYER.radius);
 
     // --- Chão ---
-    const g2 = t.heightAt(this.pos.x, this.pos.z);
+    const g2 = this.groundAt(this.pos.x, this.pos.z);
     if (!this.swimming) {
       if (this.pos.y <= g2) {
         this.pos.y = g2; this.vel.y = 0; this.onGround = true;

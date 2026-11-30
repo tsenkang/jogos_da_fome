@@ -13,6 +13,7 @@ import { AudioFx } from './systems/AudioFx.js';
 import { Player } from './systems/Player.js';
 import { Hud } from './ui/Hud.js';
 import { Bot } from './systems/Bot.js';
+import { Bridges } from './world/Bridges.js';
 import { loadTreeModels } from './world/TreeModels.js';
 import { buildCornucopia, CORNUCOPIA } from './world/Cornucopia.js';
 import { PHOTO_TEXTURES } from './config/photoAssets.js';
@@ -47,8 +48,10 @@ scene.add(water.mesh);
 
 hud.setProgress(0.55, 'Plantando a floresta…');
 const collisions = new CollisionWorld(24);
+const bridges = new Bridges(terrain, generator.lake);
+scene.add(bridges.build(collisions));
 const models = await loadTreeModels().catch((e) => { console.warn('Árvores .glb indisponíveis, usando as simples', e); return null; });
-const vegetation = new Vegetation({ terrain, generator, collisions, models });
+const vegetation = new Vegetation({ terrain, generator, collisions, models, bridges });
 await vegetation.build((p) => hud.setProgress(0.55 + p * 0.3));
 scene.add(vegetation.group);
 
@@ -72,6 +75,7 @@ scene.add(bot.p.root);
 const bs = corn.starts[(corn.starts.indexOf(start) + 3) % corn.starts.length];
 bot.spawn(bs.x, bs.z, bs.yaw);
 player.fighters = bot.p.fighters = [player, bot.p];
+player.bridges = bot.p.bridges = bridges;
 
 hud.buildMinimap(terrain);
 hud.setProgress(1);
