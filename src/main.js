@@ -1,0 +1,135 @@
+import * as THREE from 'three';
+import { WORLD, REFERENCE_MAP, RENDER, PLAYER } from './config/worldConfig.js';
+import { ARENA } from './config/arena.js';
+import { BIOMES } from './config/biomes.js';
+import { WorldGenerator } from './world/WorldGenerator.js';
+import { Terrain } from './world/Terrain.js';
+import { CollisionWorld } from './world/CollisionWorld.js';
+import { Vegetation } from './world/Vegetation.js';
+import { Water } from './world/Water.js';
+import { Environment } from './world/Environment.js';
+import { Barrier } from './systems/Barrier.js';
+import { AudioFx } from './systems/AudioFx.js';
+import { Player } from './systems/Player.js';
+import { Hud } from './ui/Hud.js';
+import { loadTreeModels } from './world/TreeModels.js';
+import { buildCornucopia, CORNUCOPIA } from './world/Cornucopia.js';
+import { PHOTO_TEXTURES } from './config/photoAssets.js';
+
+const hud = new Hud();
+const canvas = document.getElementById('game');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(65, 1, 0.1, RENDER.far);
+const resize = () => { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
+addEventListener('resize', resize); resize();
+
+const audio = new AudioFx();
+const env = new Environment(scene, renderer);
+
+hud.setProgress(0.02, 'Gerando o terreno…');
+const generator = new WorldGenerator(null);
+// Chão plano no centro da ilha, para a Cornucópia e o círculo dos tributos.
+const GROUND_Y = 3.6;
+generator.addFlatZone({ x: 0, z: 0, radius: 31, blend: 5, height: GROUND_Y });
+const terrain = new Terrain(generator);
+await terrain.generate((p) => hud.setProgress(0.02 + p * 0.5));
+const loadTex = (url, srgb) => { const t = new THREE.TextureLoader().load(url); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t; };
+const photos = { ground: loadTex(PHOTO_TEXTURES.ground.url, true), groundNormal: loadTex(PHOTO_TEXTURES.groundNormal.url, false) };
+scene.add(terrain.buildMesh({}, [], photos));
+
+const water = new Water();
+scene.add(water.mesh);
+
+hud.setProgress(0.55, 'Plantando a floresta…');
+const collisions = new CollisionWorld(24);
+const models = await loadTreeModels().catch((e) => { console.warn('Árvores .glb indisponíveis, usando as simples', e); return null; });
+const vegetation = new Vegetation({ terrain, generator, collisions, models });
+await vegetation.build((p) => hud.setProgress(0.55 + p * 0.3));
+scene.add(vegetation.group);
+
+const corn = buildCornucopia(terrain, collisions, terrain.heightAt(0, 0));
+scene.add(corn.group);
+hud.setProgress(0.88, 'Carregando o personagem…');
+const barrier = new Barrier(scene, audio, hud);
+const player = new Player({ terrain, collisions, barrier, hud, audio });
+await player.load(`${import.meta.env.BASE_URL}assets/models/Y_Bot.fbx`);
+scene.add(player.root);
+
+// Ponto de partida: uma das 24 plataformas em volta da Cornucópia (olhando para ela).
+const start = corn.starts[Math.floor(corn.starts.length * 0.5)];
+player.spawnPoint = start;
+player.spawn(start.x, start.z, start.yaw);
+
+hud.buildMinimap(terrain);
+hud.setProgress(1);
+hud.hideLoading();
+
+// ---------------- Controles ----------------
+const input = { fwd: false, back: false, left: false, right: false, sprint: false, jump: false };
+const keys = { KeyW: 'fwd', ArrowUp: 'fwd', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', ShiftLeft: 'sprint', ShiftRight: 'sprint', Space: 'jump' };
+addEventListener('keydown', (e) => { const k = keys[e.code]; if (k) { input[k] = true; e.preventDefault(); } });
+addEventListener('keyup', (e) => { const k = keys[e.code]; if (k) input[k] = false; });
+// A câmera nasce atrás do jogador, olhando para o centro da arena (camYaw = 0 → câmera ao sul, olhando para o norte).
+let camYaw = Math.atan2(player.pos.x, player.pos.z), camPitch = 0.28, camDist = 5.2;
+let locked = false, dragging = false;
+canvas.addEventListener('click', () => { audio.start(); if (!locked) canvas.requestPointerLock?.(); });
+document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; hud.setLocked(locked); });
+canvas.addEventListener('mousedown', () => { dragging = true; });
+addEventListener('mouseup', () => { dragging = false; });
+addEventListener('mousemove', (e) => {
+  if (!locked && !dragging) return;
+  camYaw -= e.movementX * 0.0025;
+  camPitch = THREE.MathUtils.clamp(camPitch + e.movementY * 0.0025, -0.35, 1.3);
+});
+addEventListener('wheel', (e) => { camDist = THREE.MathUtils.clamp(camDist + Math.sign(e.deltaY) * 0.6, 2.2, 12); }, { passive: true });
+
+// Gancho de teste/depuração (console): window.__game
+// Contagem regressiva nas plataformas (ninguém sai antes do canhão).
+let countdown = 6;
+player.frozen = true;
+let lastShown = -1;
+const startGames = () => { countdown = 0; player.frozen = false; hud.count('QUE OS JOGOS COMECEM!'); setTimeout(() => hud.count(''), 2200); audio.cannon(); };
+window.__game = { startGames, corn, player, terrain, barrier, ARENA, THREE, camera, setCam: (y, p) => { camYaw = y; camPitch = p; }, input, scene, renderer };
+
+// ---------------- Laço principal ----------------
+let last = performance.now();
+const w = new Float32Array(BIOMES.length);
+const camTarget = new THREE.Vector3(), camPos = new THREE.Vector3();
+let t = 0;
+function frame() {
+  const now = performance.now(), dt = Math.min((now - last) / 1000, 0.05); last = now;
+  t += dt;
+  if (countdown > 0) {
+    countdown -= dt;
+    const shown = Math.ceil(countdown);
+    if (countdown <= 0) startGames();
+    else if (shown !== lastShown) { lastShown = shown; hud.count(String(shown)); audio.beep(shown === 1); }
+  }
+  player.update(dt, input, camYaw);
+  barrier.update(dt, player.pos);
+
+  // Câmera em terceira pessoa (a câmera do jogo olha para -Z quando camYaw = 0).
+  camTarget.set(player.pos.x, player.pos.y + 1.45, player.pos.z);
+  const cp = Math.cos(camPitch), sp = Math.sin(camPitch);
+  camPos.set(camTarget.x + Math.sin(camYaw) * cp * camDist, camTarget.y + sp * camDist, camTarget.z + Math.cos(camYaw) * cp * camDist);
+  const minY = terrain.heightAt(camPos.x, camPos.z) + 0.5;
+  if (camPos.y < minY) camPos.y = minY;
+  if (player.stun > 0 && player.stunAge < 0.5) { const s = 0.18 * (1 - player.stunAge / 0.5); camPos.x += (Math.random() - 0.5) * s; camPos.y += (Math.random() - 0.5) * s; }
+  camera.position.copy(camPos);
+  camera.lookAt(camTarget);
+
+  terrain.weightsAt(player.pos.x, player.pos.z, w);
+  env.update(player.pos, w, dt);
+  water.update(t, player.pos);
+  let bi = 0; for (let i = 1; i < w.length; i++) if (w[i] > w[bi]) bi = i;
+  hud.setBiome(bi);
+  hud.update(dt);
+  hud.drawMinimap(player.pos, player.yaw);
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+frame();
