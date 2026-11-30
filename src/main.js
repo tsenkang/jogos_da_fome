@@ -86,6 +86,7 @@ await bot.load(`${import.meta.env.BASE_URL}assets/models/Y_Bot.fbx`);
 scene.add(bot.p.root);
 const bs = corn.starts[(corn.starts.indexOf(start) + 3) % corn.starts.length];
 bot.spawn(bs.x, bs.z, bs.yaw);
+bot.p.frozen = true; // o bot também espera o canhão
 player.fighters = bot.p.fighters = [player, bot.p];
 player.bridges = bot.p.bridges = bridges;
 
@@ -103,14 +104,20 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyB') { bot.hostile = !bot.hostile; hud.message(bot.hostile ? 'BOT: LUTA' : 'BOT: BONECO'); }
   const k = keys[e.code]; if (k) { input[k] = true; e.preventDefault(); } });
 addEventListener('keyup', (e) => { const k = keys[e.code]; if (k) input[k] = false; });
+// Perdeu o foco (trocou de aba/janela): solta tudo, senão o personagem fica correndo sozinho.
+const releaseKeys = () => { for (const k of Object.keys(input)) input[k] = false; };
+addEventListener('blur', releaseKeys);
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseKeys(); });
 // A câmera nasce atrás do jogador, olhando para o centro da arena (camYaw = 0 → câmera ao sul, olhando para o norte).
 let camYaw = Math.atan2(player.pos.x, player.pos.z), camPitch = 0.28, camDist = 5.2;
 let locked = false, dragging = false;
-canvas.addEventListener('click', () => { audio.start(); if (!locked) canvas.requestPointerLock?.(); });
+let lockFailed = false; // alguns navegadores/iframes não liberam a captura do mouse
+canvas.addEventListener('click', () => { audio.start(); if (!locked && !lockFailed) try { const r = canvas.requestPointerLock?.(); r?.catch?.(() => { lockFailed = true; hud.lockFailed(); }); } catch { lockFailed = true; hud.lockFailed(); } });
+document.addEventListener('pointerlockerror', () => { lockFailed = true; hud.lockFailed(); });
 document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; hud.setLocked(locked); });
 canvas.addEventListener('mousedown', (e) => {
   dragging = true;
-  if (locked) attack(e.button === 2 ? 'elbow' : 'punch'); // botão esquerdo = soco, direito = cotovelada
+  if (locked || lockFailed) attack(e.button === 2 ? 'elbow' : 'punch'); // botão esquerdo = soco, direito = cotovelada
 });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 // Golpe do jogador: vira para o inimigo mais perto (mira assistida) ou para onde a câmera olha.
@@ -133,7 +140,7 @@ addEventListener('wheel', (e) => { camDist = THREE.MathUtils.clamp(camDist + Mat
 let countdown = 6;
 player.frozen = true;
 let lastShown = -1;
-const startGames = () => { countdown = 0; player.frozen = false; hud.count('QUE OS JOGOS COMECEM!'); setTimeout(() => hud.count(''), 2200); audio.cannon(); };
+const startGames = () => { countdown = 0; player.frozen = false; bot.p.frozen = false; hud.count('QUE OS JOGOS COMECEM!'); setTimeout(() => hud.count(''), 2200); audio.cannon(); };
 window.__game = { water, bot, startGames, corn, player, terrain, barrier, ARENA, THREE, camera, setCam: (y, p) => { camYaw = y; camPitch = p; }, input, scene, renderer };
 
 // ---------------- Laço principal ----------------

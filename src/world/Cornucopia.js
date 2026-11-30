@@ -55,13 +55,13 @@ function loftGeometry(secs) {
     for (let k = 0; k < K; k++) {
       const k2 = (k + 1) % K;
       // quadrilátero (A[k], A[k2], B[k2], B[k]) → dois triângulos, voltado para fora
-      tri(A[k], A[k2], B[k2]);
-      tri(A[k], B[k2], B[k]);
+      tri(A[k], B[k2], A[k2]);
+      tri(A[k], B[k], B[k2]);
     }
   }
   // Tampa da cauda.
   const E = secs[secs.length - 1].pts;
-  for (let k = 1; k < K - 1; k++) tri(E[0], E[k + 1], E[k]);
+  for (let k = 1; k < K - 1; k++) tri(E[0], E[k], E[k + 1]);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.computeVertexNormals();

@@ -23,6 +23,8 @@ export class Hud {
   }
 
   hideLoading() { this.el('loading').style.display = 'none'; }
+  /** Sem captura do mouse: arrasta para girar a câmera e o clique vira soco. */
+  lockFailed() { this.el('click').textContent = 'Arraste com o mouse para girar a câmera · clique = soco · botão direito = cotovelada'; }
   setLocked(locked) { this.el('click').style.display = locked ? 'none' : ''; }
   setHealth(f) { this.fill.style.width = `${Math.max(0, f) * 100}%`; }
   flash(v) { this.flashV = Math.max(this.flashV, v); }

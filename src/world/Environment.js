@@ -13,10 +13,10 @@ export class Environment {
     this.sky = new Sky();
     this.sky.scale.setScalar(4000);
     const u = this.sky.material.uniforms;
-    u.turbidity.value = 4;
+    u.turbidity.value = 3;
     u.rayleigh.value = 1.6;
-    u.mieCoefficient.value = 0.004;
-    u.mieDirectionalG.value = 0.8;
+    u.mieCoefficient.value = 0.0025;
+    u.mieDirectionalG.value = 0.7;
     // Sol a ~38° de altura.
     this.sunDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(52), THREE.MathUtils.degToRad(150));
     u.sunPosition.value.copy(this.sunDir);
