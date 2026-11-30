@@ -1,0 +1,29 @@
+// Extrai as animações dos FBX do Mixamo para um JSON pequeno (public/assets/models/anims.json).
+// Uso: node scripts/extract-anims.mjs walk.fbx run.fbx
+import fs from 'fs';
+import * as THREE from 'three';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+
+const [walkFile, runFile] = process.argv.slice(2);
+const out = {};
+for (const [name, file] of [['walk', walkFile], ['run', runFile]]) {
+  const buf = fs.readFileSync(file);
+  const fbx = new FBXLoader().parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), '');
+  const clip = fbx.animations[0];
+  clip.name = name;
+  // Sem "root motion": o quadril não anda para frente/para o lado (quem move o personagem é o jogo).
+  for (const t of clip.tracks) {
+    if (/Hips\.position$/.test(t.name)) {
+      const v = t.values;
+      for (let i = 0; i < v.length; i += 3) { v[i] = v[0]; v[i + 2] = v[2]; }
+    }
+  }
+  clip.optimize?.();
+  const j = THREE.AnimationClip.toJSON(clip);
+  // números com menos casas para o arquivo ficar pequeno
+  for (const t of j.tracks) { t.times = t.times.map((x) => +x.toFixed(4)); t.values = t.values.map((x) => +x.toFixed(4)); }
+  out[name] = j;
+  console.log(name, clip.duration.toFixed(2) + 's', clip.tracks.length, 'tracks', clip.tracks.slice(0, 3).map((t) => t.name));
+}
+fs.writeFileSync('public/assets/models/anims.json', JSON.stringify(out));
+console.log(fs.statSync('public/assets/models/anims.json').size / 1024 | 0, 'KB');

@@ -6,6 +6,8 @@ import { ARENA } from '../config/arena.js';
 
 const tmpQ = new THREE.Quaternion(), tmpQ2 = new THREE.Quaternion(), tmpQ3 = new THREE.Quaternion(), AX = new THREE.Vector3(1, 0, 0), AZ = new THREE.Vector3(0, 0, 1);
 const clamp = THREE.MathUtils.clamp;
+// Velocidade (m/s) em que cada clipe do Mixamo foi gravado: serve para não deslizar os pés.
+const WALK_NATURAL = 1.5, RUN_NATURAL = 4.6;
 
 /**
  * Jogador: modelo Y Bot (FBX do Mixamo, sem animações embutidas → andar, correr, pular,
@@ -66,7 +68,22 @@ export class Player {
     this.hipsRestPos = this.bones.Hips?.position.clone();
     this.pivot.add(fbx);
     this.model = fbx;
+    await this.loadClips(url.slice(0, url.lastIndexOf('/') + 1) + 'anims.json');
     this.hasBones = !!(this.bones.Hips && this.bones.LeftUpLeg && this.bones.LeftArm);
+  }
+
+  /** Andar e correr: animações do Mixamo (Standard Walk / Running), extraídas para anims.json. */
+  async loadClips(url) {
+    try {
+      const data = await (await fetch(url)).json();
+      this.mixer = new THREE.AnimationMixer(this.model);
+      this.actions = {};
+      for (const k of ['walk', 'run']) {
+        const a = this.mixer.clipAction(THREE.AnimationClip.parse(data[k]));
+        a.play(); a.setEffectiveWeight(0);
+        this.actions[k] = a;
+      }
+    } catch (e) { console.warn('Animações de andar/correr indisponíveis, usando a procedural', e); this.mixer = null; }
   }
 
   spawn(x, z, yaw = this.yaw) {
@@ -228,11 +245,25 @@ export class Player {
     this.model.position.y = this.lie * 0.0;
     this.pivot.position.y = this.lie * 0.45 + this.swimLean * 0.2;
 
-    // Reset aos ossos de repouso.
+    const spd = this.speedNow;
+    // Andar/correr no chão: toca os clipes do Mixamo (peso e velocidade seguem a velocidade real).
+    const clips = this.mixer && this.lie < 0.05 && this.onGround && !this.swimming && spd > 0.3;
+    if (this.mixer) {
+      const { walk, run } = this.actions;
+      if (clips) {
+        const r = clamp((spd - PLAYER.walkSpeed * 1.1) / (PLAYER.walkSpeed * PLAYER.sprintMultiplier * 0.85 - PLAYER.walkSpeed * 1.1), 0, 1);
+        walk.setEffectiveWeight(1 - r); run.setEffectiveWeight(r);
+        walk.timeScale = clamp(spd / WALK_NATURAL, 0.5, 2.2);
+        run.timeScale = clamp(spd / RUN_NATURAL, 0.6, 1.8);
+      } else { walk.setEffectiveWeight(0); run.setEffectiveWeight(0); }
+      if (clips) { this.mixer.update(dt); return; }
+    }
+
+    // Reset aos ossos de repouso (pose procedural: parado, no ar, nadando, caído).
     for (const n in this.rest) B[n].quaternion.copy(this.rest[n]);
+    if (B.Hips && this.hipsRestPos) B.Hips.position.copy(this.hipsRestPos);
     this.pivot.updateMatrixWorld(true);
 
-    const spd = this.speedNow;
     const gait = clamp(spd / (PLAYER.walkSpeed * PLAYER.sprintMultiplier), 0, 1);
     this.phase += dt * (this.swimming ? 4 : (3.2 + spd * 1.15)) * (spd > 0.3 ? 1 : 0);
     const ph = this.phase;

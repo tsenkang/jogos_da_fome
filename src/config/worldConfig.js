@@ -34,8 +34,8 @@ export const REFERENCE_MAP = {
 export const PLAYER = {
   height: 1.8,
   radius: 0.4,
-  walkSpeed: 4.2, // m/s
-  sprintMultiplier: 1.9, // Shift
+  walkSpeed: 2.0, // m/s (andar: animação Standard Walk)
+  sprintMultiplier: 2.7, // Shift = correr (animação Running)
   swimSpeed: 2.2,
   jumpSpeed: 5.4,
   gravity: -18,
