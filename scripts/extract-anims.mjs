@@ -13,7 +13,7 @@ for (const [name, file] of pairs) {
   // Clipes a dois: só o trecho útil (1,2 s … 5,0 s do original: do contato até a vítima no chão).
   if (/^throw/.test(name)) clip = THREE.AnimationUtils.subclip(clip, name, 36, 150, 30);
   // Só o trecho útil de cada clipe (30 quadros/s): bloqueio parado (sem o tranco do meio), chute e uppercut.
-  const CUT = { block: [54, 99], kick: [15, 60], uppercut: [0, 42] };
+  const CUT = { block: [54, 99], kick: [15, 60], uppercut: [0, 42], daggerStab: [9, 81] };
   if (CUT[name]) clip = THREE.AnimationUtils.subclip(clip, name, CUT[name][0], CUT[name][1], 30);
   // O subclip apaga as trilhas que só têm quadro fora do trecho (ossos parados): sem elas o osso voltaria à
   // pose T. Recoloca cada uma como valor constante.

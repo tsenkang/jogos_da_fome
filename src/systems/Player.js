@@ -22,7 +22,8 @@ export const ATTACKS = {
   kick: { cost: 14, dmg: 6, windows: [[0.33, 0.63]], bones: ['LeftFoot', 'LeftLeg'], close: 1.05, reach: 2.0, speed: 1.35, cooldown: 0.9, strength: 1.4, push: 8 },
   // Armas (usam os clipes de elbow/punch; o acerto vem de pontos ao longo da própria arma).
   axe: { clip: 'elbow', weapon: true, cost: 22, dmg: 26, windows: [[0.42, 0.62]], close: 1.25, reach: 2.1, speed: 1.12, cooldown: 1.0, strength: 1.7, push: 3, hitR: 0.22 },
-  trident: { clip: 'punch', weapon: true, cost: 14, dmg: 18, windows: [[0.34, 0.54]], close: 1.7, reach: 2.7, speed: 1.2, cooldown: 0.7, strength: 1.25, push: 2, hitR: 0.16 },
+  // Só o tridente usa o clipe Double Dagger Stab (duas estocadas): uma janela de acerto para cada.
+  trident: { clip: 'daggerStab', weapon: true, cost: 18, dmg: 12, windows: [[0.33, 0.5], [0.79, 0.96]], close: 1.7, reach: 2.7, speed: 1.2, cooldown: 0.9, strength: 1.2, push: 0.6, hitR: 0.16 },
   elbow: { cost: 12, dmg: 15, windows: [[0.3, 0.6]], bones: ['RightForeArm', 'LeftForeArm', 'RightHand', 'LeftHand'], close: 0.75, reach: 1.6, speed: 1.3, cooldown: 0.9, strength: 1.5 },
 };
 /** Reações por golpe e altura do impacto (cabeça / corpo): coerentes com onde o golpe pegou. */
@@ -36,9 +37,16 @@ const SWING = {
   axe: (f) => f < 0.3 ? { pitch: 0.5 - 1.5 * ease(f / 0.3), off: 0 } // levanta para trás
     : f < 0.52 ? { pitch: -1.0 + 3.1 * ease((f - 0.3) / 0.22), off: 0.06 } // golpe de cima para baixo
     : { pitch: 2.1 - 1.6 * ease(Math.min(1, (f - 0.52) / 0.4)), off: 0 }, // volta
-  trident: (f) => f < 0.3 ? { pitch: 0.55 + 0.55 * ease(f / 0.3), off: -0.45 * ease(f / 0.3) } // recua a lança
-    : f < 0.5 ? { pitch: 1.1 + 0.4 * ease((f - 0.3) / 0.2), off: -0.45 + 0.8 * ease((f - 0.3) / 0.2) } // estocada
-    : { pitch: 1.5 - 0.95 * ease(Math.min(1, (f - 0.5) / 0.4)), off: 0.35 - 0.35 * ease(Math.min(1, (f - 0.5) / 0.4)) },
+  // Duas estocadas (clipe Double Dagger Stab): recua a lança, estoca, volta, e repete.
+  trident: (f) => {
+    const stab = (c) => {
+      if (f < c - 0.2 || f > c + 0.26) return null;
+      if (f < c - 0.02) { const u = ease((f - (c - 0.2)) / 0.18); return { pitch: 0.5 + 0.8 * u, off: -0.45 * u }; } // recua
+      if (f < c + 0.08) { const v = ease((f - (c - 0.02)) / 0.1); return { pitch: 1.3 + 0.35 * v, off: -0.45 + 0.85 * v }; } // estocada
+      const w = ease((f - (c + 0.08)) / 0.18); return { pitch: 1.65 - 1.15 * w, off: 0.4 - 0.4 * w }; // volta
+    };
+    return stab(0.38) ?? stab(0.84) ?? { pitch: 0.5, off: 0 };
+  },
 };
 const REACTS = {
   axe: { head: ['hitHead', 'hitFace'], body: ['hitBody'] },
@@ -389,7 +397,8 @@ export class Player {
       a.t += dt;
       const spec = ATTACKS[a.kind], f = a.t / a.dur;
       // Passo à frente no começo do golpe: o personagem se projeta no alvo (os clipes só esticam ~0,6 m).
-      if (f < 0.38) {
+      // (no golpe duplo, avança de novo antes da segunda estocada)
+      if (f < 0.38 || (spec.windows.length > 1 && f > spec.windows[1][0] - 0.2 && f < spec.windows[1][0])) {
         const near = this.nearestEnemy(2.8);
         if (near) {
           const dx = near.pos.x - this.pos.x, dz = near.pos.z - this.pos.z, d = Math.hypot(dx, dz);
