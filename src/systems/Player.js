@@ -67,7 +67,7 @@ const REACTS = {
 /** Pegada no referencial da mão (clipes de arma do Mixamo): giro em volta do cabo e posição na palma (m). */
 const GRIP = { axe: { spin: 0, y: 0.085, z: 0.025 } };
 /** Clipes em loop (o resto toca uma vez). ax* = com o machado na mão. */
-const LOOPED = ['idle', 'walk', 'run', 'axIdle', 'axWalk', 'axWalkB', 'axWalkL', 'axWalkR', 'axRun', 'axRunB'];
+const LOOPED = ['idle', 'walk', 'run', 'strafeL', 'strafeR', 'strafeRunL', 'strafeRunR', 'fallIdle', 'axIdle', 'axWalk', 'axWalkB', 'axWalkL', 'axWalkR', 'axRun', 'axRunB'];
 /** Camadas só da parte de cima do corpo (por cima de andar/parado). */
 const UPPER = ['block', 'axBlock'];
 const ONESHOTS = ['punch', 'elbow', 'hitBody', 'hitHead', 'hitFace', 'takePunch', 'throwAgg', 'throwVic'];
@@ -79,7 +79,7 @@ const ONESHOTS = ['punch', 'elbow', 'hitBody', 'hitHead', 'hitFace', 'takePunch'
  */
 export const FINISHER = { t0: 0.35, landing: 2.2, speed: 1.0, dmg: 40, hp: 40, range: 1.9, hold: 1.1 };
 /** Parado: de vez em quando olha em volta (nervoso) ou por cima do ombro. */
-const LOOKS = ['look1', 'look2'];
+const LOOKS = ['look1', 'look2', 'look3', 'look4', 'look5', 'look6'];
 /** Clipes longos demais: a reação termina antes (o personagem já voltou à posição de luta). */
 const MAX_DUR = { takePunch: 1.6 };
 
@@ -621,7 +621,10 @@ export class Player {
       this.vel.y = 0;
       this.onGround = false;
     } else {
-      if (input.jump && this.onGround && !stunned && !this.frozen && !this.busy && this.deadT <= 0) { this.vel.y = PLAYER.jumpSpeed; this.onGround = false; }
+      if (input.jump && this.onGround && !stunned && !this.frozen && !this.busy && this.deadT <= 0) {
+        this.vel.y = PLAYER.jumpSpeed; this.onGround = false;
+        this.jumpT = 0; const j = this.actions?.jumpUp; if (j) { j.reset(); j.play(); } // impulso do pulo (clipe)
+      }
       this.vel.y += PLAYER.gravity * dt;
       this.pos.y += this.vel.y * dt;
     }
@@ -640,11 +643,19 @@ export class Player {
     const g2 = this.groundAt(this.pos.x, this.pos.z);
     if (!this.swimming) {
       if (this.pos.y <= g2) {
+        // Caiu de alto: aterrissagem pesada (parado) ou rolamento (vindo rápido). Pulo comum não conta.
+        if (!this.onGround && this.vel.y < -(PLAYER.jumpSpeed + 3.5) && !stunned && this.alive && !this.busy) {
+          const fast = Math.hypot(this.vel.x, this.vel.z) > PLAYER.walkSpeed * 1.2;
+          this.react = this.startOneShot(fast && this.actions?.fallRoll ? 'fallRoll' : 'hardLand', fast ? 1.15 : 1.2) ?? null;
+          if (this.react) this.forceSnap = 0.12;
+        }
         this.pos.y = g2; this.vel.y = 0; this.onGround = true;
       } else if (this.onGround && this.pos.y - g2 < 0.5 && this.vel.y <= 0) {
         this.pos.y = g2; // desce ladeira colado ao chão
       } else this.onGround = false;
     }
+    this.airT = this.onGround || this.swimming ? 0 : (this.airT ?? 0) + dt;
+    if (this.onGround) this.jumpT = 9;
 
     // --- Campo de força ---
     const dist = this.barrier.distanceTo(this.pos.x, this.pos.z);
@@ -670,7 +681,8 @@ export class Player {
       this.stepDist += this.speedNow * dt; if (this.stepDist > 1.6) { this.stepDist = 0; this.audio?.step?.('water', false); }
     }
     // Com o machado e um inimigo perto (sem correr): fica de frente para ele e anda de lado/para trás.
-    const foe = moving && this.weapon?.type === 'axe' && !wantsSprint && this.actions?.axWalkL ? this.nearestEnemy(4.5) : null;
+    // Sem arma, o mesmo vale enquanto segura a guarda (Q).
+    const foe = moving && !wantsSprint && ((this.weapon?.type === 'axe' && this.actions?.axWalkL) || (this.guardWant && !this.weapon && this.actions?.strafeL)) ? this.nearestEnemy(4.5) : null;
     if (foe) { this.yaw = lerpAngle(this.yaw, Math.atan2(foe.pos.x - this.pos.x, foe.pos.z - this.pos.z), 1 - Math.exp(-10 * dt)); this.turnTo = null; }
     else if (moving) { this.yaw = lerpAngle(this.yaw, Math.atan2(wantX, wantZ), 1 - Math.exp(-14 * dt)); this.turnTo = null; }
     else if (this.turnTo !== null) {
@@ -800,8 +812,13 @@ export class Player {
     this.updateLook(dt, spd, !!one);
     const tgt = {};
     const axe = this.weapon?.type === 'axe' && !!W.axIdle;
+    const inAir = !this.onGround;
+    if (inAir && (this.jumpT ?? 9) < 9) this.jumpT = Math.min(8.9, this.jumpT + dt);
     if (one) tgt[one] = 1;
-    else {
+    else if (inAir) {
+      // No ar: impulso do pulo (só logo depois de pular) e depois a pose de queda.
+      if (this.jumpT < 0.22 && W.jumpUp) tgt.jumpUp = 1; else tgt.fallIdle = 1;
+    } else {
       const m = clamp((spd - 0.15) / 0.7, 0, 1); // 0 = parado … 1 = andando
       const r = clamp((spd - PLAYER.walkSpeed * 1.1) / (PLAYER.walkSpeed * PLAYER.sprintMultiplier * 0.85 - PLAYER.walkSpeed * 1.1), 0, 1);
       if (axe) {
@@ -814,7 +831,20 @@ export class Player {
         tgt.axWalkB = m * (1 - r) * wb / sum; tgt.axRunB = m * r * wb / sum;
         tgt.axWalkL = m * wl / sum; tgt.axWalkR = m * wr / sum;
         tgt.axIdle = 1 - m;
-      } else { tgt.walk = m * (1 - r); tgt.run = m * r; }
+      } else {
+        // Sem arma: de lado (strafe) quando o corpo não olha para onde anda (guarda com inimigo perto).
+        const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
+        const vl = Math.hypot(this.vel.x, this.vel.z) || 1;
+        const fwd = (this.vel.x * fx + this.vel.z * fz) / vl, left = (this.vel.x * fz - this.vel.z * fx) / vl;
+        const wf = Math.max(0, fwd), wb = Math.max(0, -fwd), wl = Math.max(0, left), wr = Math.max(0, -left), sum = wf + wb + wl + wr || 1;
+        const side = W.strafeL ? 1 : 0;
+        tgt.walk = m * (1 - r) * (side ? wf / sum : 1); tgt.run = m * r * (side ? wf / sum : 1);
+        if (side) {
+          tgt.strafeL = m * (1 - r) * wl / sum; tgt.strafeR = m * (1 - r) * wr / sum;
+          tgt.strafeRunL = m * r * wl / sum; tgt.strafeRunR = m * r * wr / sum;
+          if (W.axWalkB) tgt.axWalkB = m * wb / sum; // de costas: as pernas do andar para trás (os braços ficam na guarda)
+        }
+      }
       const still = axe ? 0 : 1 - m;
       if (axe) { /* parado com o machado: axIdle (sem olhar em volta) */ }
       else if (this.look) {
@@ -830,6 +860,8 @@ export class Player {
     for (const n in W) { w[n] += ((tgt[n] ?? 0) - w[n]) * k; W[n].setEffectiveWeight(w[n]); }
     W.walk.timeScale = clamp(spd / WALK_NATURAL, 0.5, 2.2);
     W.run.timeScale = clamp(spd / RUN_NATURAL, 0.6, 1.8);
+    for (const [n, v] of [['strafeL', 1.73], ['strafeR', 1.73], ['strafeRunL', 4.5], ['strafeRunR', 4.5]]) if (W[n]) W[n].timeScale = clamp(spd / v, 0.5, 2);
+    if (!axe && W.axWalkB) W.axWalkB.timeScale = clamp(spd / 0.95, 0.5, 2.4);
     if (axe) { // velocidades em que os clipes do pacote foram gravados (m/s)
       for (const [n, v] of [['axWalk', 1.05], ['axWalkB', 0.95], ['axWalkL', 0.97], ['axWalkR', 1.09]]) if (W[n]) W[n].timeScale = clamp(spd / v, 0.5, 2.4);
       if (W.axRun) W.axRun.timeScale = clamp(spd / 2.54, 0.6, 2);
@@ -882,7 +914,9 @@ export class Player {
   poseStep(dt) {
     const B = this.bones;
     const spd = this.speedNow;
-    if (this.mixer && this.lie < 0.05 && this.onGround && !this.swimming) { this.updateClips(dt, spd); if (this.guardW > 0.02 && !this.actions?.block) this.applyGuard(); this.applyHeadLook(dt); this.applyWeaponSwing(dt); return 'clip'; }
+    // no ar com clipes: depois de pular, ou caindo há um instante (lombadas pequenas não contam)
+    const airClip = !this.onGround && !this.swimming && this.actions?.fallIdle && !this.busy && ((this.jumpT ?? 9) < 9 || this.airT > 0.15);
+    if (this.mixer && this.lie < 0.05 && (this.onGround || airClip) && !this.swimming) { this.updateClips(dt, spd); if (this.guardW > 0.02 && !this.actions?.block) this.applyGuard(); this.applyHeadLook(dt); this.applyWeaponSwing(dt); return 'clip'; }
     if (this.mixer) { // no ar, nadando ou caído: pose procedural; os clipes voltam do parado
       for (const n in this.w) { this.w[n] = n === 'idle' ? 1 : 0; this.actions[n].setEffectiveWeight(this.w[n]); }
       this.look = null; this.idleT = 0;
