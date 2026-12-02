@@ -125,6 +125,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyV') attack('kick');
   if (e.code === 'KeyT') { audio.start(); grab(player); }
   if (e.code === 'KeyG') player.dropWeapon();
+  if (e.code === 'KeyC') player.toggleCrouch();
   if (e.code === 'KeyR') { audio.start(); player.tryFinisher(); } // finalização: arremesso de ombro
   if (e.code === 'KeyB') { bot.hostile = !bot.hostile; hud.message(bot.hostile ? 'BOT: LUTA' : 'BOT: BONECO'); }
   const k = keys[e.code]; if (k) { input[k] = true; e.preventDefault(); } });

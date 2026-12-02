@@ -67,7 +67,7 @@ const REACTS = {
 /** Pegada no referencial da mão (clipes de arma do Mixamo): giro em volta do cabo e posição na palma (m). */
 const GRIP = { axe: { spin: 0, y: 0.085, z: 0.025 } };
 /** Clipes em loop (o resto toca uma vez). ax* = com o machado na mão. */
-const LOOPED = ['idle', 'walk', 'run', 'strafeL', 'strafeR', 'strafeRunL', 'strafeRunR', 'fallIdle', 'axIdle', 'axWalk', 'axWalkB', 'axWalkL', 'axWalkR', 'axRun', 'axRunB'];
+const LOOPED = ['crouchIdle', 'axCrouchIdle', 'sneakL', 'sneakR', 'idle', 'walk', 'run', 'strafeL', 'strafeR', 'strafeRunL', 'strafeRunR', 'fallIdle', 'axIdle', 'axWalk', 'axWalkB', 'axWalkL', 'axWalkR', 'axRun', 'axRunB'];
 /** Camadas só da parte de cima do corpo (por cima de andar/parado). */
 const UPPER = ['block', 'axBlock'];
 const ONESHOTS = ['punch', 'elbow', 'hitBody', 'hitHead', 'hitFace', 'takePunch', 'throwAgg', 'throwVic'];
@@ -227,6 +227,13 @@ export class Player {
     return { name, t: 0, dur: Math.min(a.getClip().duration / speed, MAX_DUR[name] ?? Infinity) };
   }
 
+  /** Agacha / levanta (tecla C). Só no chão, fora d'água e com o corpo livre. */
+  toggleCrouch() {
+    if (this.crouch) { this.crouch = false; return; }
+    if (!this.onGround || this.swimming || this.busy || this.stun > 0 || !this.alive || this.frozen || !this.actions?.crouchIdle) return;
+    this.crouch = true;
+  }
+
   /** Começa um soco ('punch') ou cotovelada ('elbow'). `aimYaw` vira o corpo para o alvo. */
   tryAttack(kind, aimYaw = null) {
     const vs = ATTACKS[kind]?.variants;
@@ -236,6 +243,7 @@ export class Player {
       kind = opts[Math.floor(Math.random() * opts.length)];
     }
     const spec = ATTACKS[kind];
+    if (spec && this.crouch) this.crouch = false; // golpe levanta
     if (!spec || this.attackCool > 0 || this.busy || this.stun > 0 || this.frozen || !this.alive || this.swimming || !this.onGround || !this.mixer) return false;
     if (spec.weapon && this.weapon?.type !== spec.weapon) return false; // sem a arma na mão
     if (this.stamina < spec.cost * 0.5) { this.tiredT = 0.6; return false; } // sem fôlego
@@ -418,7 +426,7 @@ export class Player {
    * pernas finas, tronco, cabeça — antes era um cilindro gordo do pé à cabeça e o soco "acertava o ar".
    */
   bodyGap(p) {
-    const x = this.pos.x, z = this.pos.z, h = p.y - this.pos.y;
+    const x = this.pos.x, z = this.pos.z, h = (p.y - this.pos.y) / (this.crouch ? 0.7 : 1); // agachado: corpo mais baixo
     const dh = Math.hypot(p.x - x, p.z - z);
     if (h > 1.47) return Math.hypot(dh, h - 1.6) - 0.13; // cabeça (esfera)
     if (h < 0.05) return Math.hypot(dh, 0.05 - h) - 0.15;
@@ -593,6 +601,8 @@ export class Player {
       moving = true;
     }
     this.guardWant = !!input.guard;
+    // levanta sozinho: guarda, correr, pular, nadar, apanhar/cair
+    if (this.crouch && (this.guardWant || input.sprint || input.jump || this.swimming || stunned || !this.alive || this.react)) { this.crouch = false; input = { ...input, jump: false }; }
     const ground = this.groundAt(this.pos.x, this.pos.z);
     const depth = WORLD.waterLevel - ground;
     this.swimming = depth > 0.9 && this.pos.y <= WORLD.waterLevel + 0.1;
@@ -602,7 +612,7 @@ export class Player {
     else if ((this.staminaT -= dt) <= 0) this.stamina = Math.min(100, this.stamina + (moving ? 14 : 26) * dt);
     if (this.tiredT > 0) this.tiredT -= dt;
     if (!this.isBot) this.hud.setStamina?.(this.stamina / 100, this.tiredT > 0);
-    let speed = PLAYER.walkSpeed * (wantsSprint ? PLAYER.sprintMultiplier : 1) * (1 - 0.5 * this.guardW);
+    let speed = PLAYER.walkSpeed * (wantsSprint ? PLAYER.sprintMultiplier : 1) * (1 - 0.5 * this.guardW) * (this.crouch ? 0.45 : 1);
     if (this.swimming) speed = PLAYER.swimSpeed * (input.sprint ? 1.4 : 1);
     else if (depth > 0.3) speed *= 0.7; // vau
     const accel = this.onGround || this.swimming ? 32 : 6;
@@ -684,7 +694,12 @@ export class Player {
     // Sem arma, o mesmo vale enquanto segura a guarda (Q).
     const foe = moving && !wantsSprint && ((this.weapon?.type === 'axe' && this.actions?.axWalkL) || (this.guardWant && !this.weapon && this.actions?.strafeL)) ? this.nearestEnemy(4.5) : null;
     if (foe) { this.yaw = lerpAngle(this.yaw, Math.atan2(foe.pos.x - this.pos.x, foe.pos.z - this.pos.z), 1 - Math.exp(-10 * dt)); this.turnTo = null; }
-    else if (moving) { this.yaw = lerpAngle(this.yaw, Math.atan2(wantX, wantZ), 1 - Math.exp(-14 * dt)); this.turnTo = null; }
+    else if (moving && this.crouch) {
+      // agachado anda de lado (clipes de esgueirar): o corpo fica a 90° da direção, do lado mais perto do atual
+      const m = Math.atan2(wantX, wantZ), a1 = m + Math.PI / 2, a2 = m - Math.PI / 2;
+      const d = (a) => Math.abs(((a - this.yaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI);
+      this.yaw = lerpAngle(this.yaw, d(a1) <= d(a2) ? a1 : a2, 1 - Math.exp(-10 * dt)); this.turnTo = null;
+    } else if (moving) { this.yaw = lerpAngle(this.yaw, Math.atan2(wantX, wantZ), 1 - Math.exp(-14 * dt)); this.turnTo = null; }
     else if (this.turnTo !== null) {
       this.yaw = lerpAngle(this.yaw, this.turnTo, 1 - Math.exp(-11 * dt));
       if (Math.abs(((this.turnTo - this.yaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI) < 0.02) this.turnTo = null;
@@ -818,6 +833,12 @@ export class Player {
     else if (inAir) {
       // No ar: impulso do pulo (só logo depois de pular) e depois a pose de queda.
       if (this.jumpT < 0.22 && W.jumpUp) tgt.jumpUp = 1; else tgt.fallIdle = 1;
+    } else if (this.crouch) {
+      const m = clamp((spd - 0.1) / 0.5, 0, 1);
+      const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), vl = Math.hypot(this.vel.x, this.vel.z) || 1;
+      const left = (this.vel.x * fz - this.vel.z * fx) / vl;
+      tgt.sneakL = m * Math.max(0, left); tgt.sneakR = m * Math.max(0, -left);
+      tgt[axe && W.axCrouchIdle ? 'axCrouchIdle' : 'crouchIdle'] = 1 - m * Math.abs(left);
     } else {
       const m = clamp((spd - 0.15) / 0.7, 0, 1); // 0 = parado … 1 = andando
       const r = clamp((spd - PLAYER.walkSpeed * 1.1) / (PLAYER.walkSpeed * PLAYER.sprintMultiplier * 0.85 - PLAYER.walkSpeed * 1.1), 0, 1);
@@ -860,7 +881,7 @@ export class Player {
     for (const n in W) { w[n] += ((tgt[n] ?? 0) - w[n]) * k; W[n].setEffectiveWeight(w[n]); }
     W.walk.timeScale = clamp(spd / WALK_NATURAL, 0.5, 2.2);
     W.run.timeScale = clamp(spd / RUN_NATURAL, 0.6, 1.8);
-    for (const [n, v] of [['strafeL', 1.73], ['strafeR', 1.73], ['strafeRunL', 4.5], ['strafeRunR', 4.5]]) if (W[n]) W[n].timeScale = clamp(spd / v, 0.5, 2);
+    for (const [n, v] of [['sneakL', 1.1], ['sneakR', 1.1], ['strafeL', 1.73], ['strafeR', 1.73], ['strafeRunL', 4.5], ['strafeRunR', 4.5]]) if (W[n]) W[n].timeScale = clamp(spd / v, 0.5, 2);
     if (!axe && W.axWalkB) W.axWalkB.timeScale = clamp(spd / 0.95, 0.5, 2.4);
     if (axe) { // velocidades em que os clipes do pacote foram gravados (m/s)
       for (const [n, v] of [['axWalk', 1.05], ['axWalkB', 0.95], ['axWalkL', 0.97], ['axWalkR', 1.09]]) if (W[n]) W[n].timeScale = clamp(spd / v, 0.5, 2.4);
