@@ -76,8 +76,8 @@ function pose(p) {
   const wristR = G.clone().sub(GRIP.clone().applyQuaternion(qR));
   ik(B.RightArm, B.RightForeArm, B.RightHand, wristR, wp(B.RightArm).add(V(-30, -40, -25)));
   setWQ(B.RightHand, qR);
-  // mão esquerda mais à frente no cabo; palma por baixo
-  const L = G.clone().add(d.clone().multiplyScalar((p.lh ?? 0.48) * cm));
+  // mão esquerda mais à frente no cabo; palma por baixo. free = 1: solta do cabo e vai para aimL (mira/equilíbrio)
+  const L = G.clone().add(d.clone().multiplyScalar((p.lh ?? 0.48) * cm)).lerp(V(...p.aimL).multiplyScalar(cm), p.free);
   const qL = basis(d.clone().negate(), yRef.clone().negate().applyAxisAngle(d, 0.6));
   const wristL = L.clone().sub(V(0, 8.5, 2.5).applyQuaternion(qL));
   ik(B.LeftArm, B.LeftForeArm, B.LeftHand, wristL, wp(B.LeftArm).add(V(30, -45, -10)));
@@ -85,7 +85,7 @@ function pose(p) {
 }
 
 // --- golpes (tempos em s) ---
-const GUARD = { G: [-0.14, 1.04, 0.12], sYaw: 0.05, sPitch: 0.14, roll: 0, yaw: -0.3, bend: 0.05, hipYaw: -0.15, hipY: 0, hipZ: 0, step: 0, lh: 0.48 };
+const GUARD = { G: [-0.14, 1.04, 0.12], sYaw: 0.05, sPitch: 0.14, roll: 0, yaw: -0.3, bend: 0.05, hipYaw: -0.15, hipY: 0, hipZ: 0, step: 0, lh: 0.48, free: 0, aimL: [0.3, 1.4, 0.5] };
 const K = (t, ease, over) => ({ t, ease, p: { ...GUARD, ...over } });
 const MOVES = {
   trHold: [K(0, 'io', {}), K(1, 'io', {})],
@@ -114,6 +114,14 @@ const MOVES = {
     K(1.2, 'io', {}),
   ],
 };
+// Arremesso: ergue a lança acima do ombro (braço esquerdo aponta o alvo), chicoteia o braço e solta em ~0,46 s.
+MOVES.trThrow = [
+  K(0, 'io', {}),
+  K(0.34, 'out', { G: [-0.3, 1.62, -0.22], sYaw: 0.04, sPitch: 0.1, roll: 0.25, yaw: -0.85, bend: -0.12, hipYaw: -0.3, hipY: -0.02, hipZ: -0.06, free: 1, aimL: [0.32, 1.45, 0.5] }),
+  K(0.46, 'in', { G: [-0.12, 1.58, 0.42], sYaw: 0.02, sPitch: 0.02, roll: 0.1, yaw: 0.35, bend: 0.22, hipYaw: 0.18, hipY: -0.06, hipZ: 0.14, step: 0.25, free: 1, aimL: [0.26, 1.02, -0.08] }),
+  K(0.62, 'out', { G: [0.04, 1.22, 0.5], sYaw: 0.1, sPitch: -0.35, roll: 0.1, yaw: 0.5, bend: 0.36, hipYaw: 0.22, hipY: -0.1, hipZ: 0.18, step: 0.25, free: 1, aimL: [0.24, 0.98, -0.12] }),
+  K(1.1, 'io', { free: 0.4 }),
+];
 const EASE = { io: (u) => u * u * (3 - 2 * u), in: (u) => u * u * u, out: (u) => 1 - (1 - u) ** 3 };
 const lerpP = (a, b, u) => { const r = {}; for (const k in a) r[k] = Array.isArray(a[k]) ? a[k].map((v, i) => v + (b[k][i] - v) * u) : a[k] + (b[k] - a[k]) * u; return r; };
 const at = (keys, t) => {

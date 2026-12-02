@@ -76,6 +76,8 @@ export class Bot {
         if (threat && this.willGuard && this.react <= 0) this.guardT = 0.5;
         if (this.guardT > 0) { inp.guard = true; p.turnTo = Math.atan2(dx, dz); }
         else if (this.state === 'approach') {
+          // com o tridente e o jogador a média distância: às vezes arremessa a lança
+          if (p.weapon?.type === 'trident' && d > 6 && d < 16 && Math.random() < 0.6 * dt && p.tryThrow()) return p.update(dt, inp, 0);
           if (d > 1.5) { inp.dir = { x: to.x, z: to.z }; inp.sprint = d > 9; }
           else { this.state = 'fight'; this.combo = 1 + Math.floor(Math.random() * 2); this.cool = 0.25 + Math.random() * 0.45; this.strafe = Math.random() < 0.5 ? 1 : -1; }
         } else if (this.state === 'fight') {

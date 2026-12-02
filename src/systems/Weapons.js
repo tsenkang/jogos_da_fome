@@ -156,3 +156,66 @@ export class WeaponPickups {
     for (const it of this.items) if (!it.taken) { it.holder.rotation.y += dt * 0.9; it.holder.position.y = it.base + Math.sin(this.t * 2 + it.x) * 0.08; }
   }
 }
+
+/**
+ * Lanças arremessadas: voam com gravidade, apontando para onde vão; acertam quem estiver no caminho
+ * (teste do trecho percorrido no quadro contra o corpo de cada lutador) ou cravam no chão.
+ * Depois viram pickup no lugar onde pararam.
+ */
+export class SpearThrows {
+  constructor({ scene, models, pickups, terrain, barrier }) {
+    Object.assign(this, { scene, models, pickups, terrain, barrier });
+    this.list = [];
+  }
+
+  /** Lança sai de `from` na direção `dir` (normalizada), a `speed` m/s. */
+  launch(thrower, from, dir, speed = 26) {
+    const mesh = makeWeaponMesh(this.models, 'trident');
+    if (!mesh) return;
+    this.scene.add(mesh);
+    this.list.push({ thrower, mesh, pos: from.clone(), vel: dir.clone().multiplyScalar(speed), t: 0, state: 'fly', stuck: 0 });
+  }
+
+  update(dt, fighters) {
+    const g = -14, up = new THREE.Vector3(0, 1, 0), tip = new THREE.Vector3(), prev = new THREE.Vector3();
+    for (const s of this.list) {
+      if (s.state === 'stuck') { // cravada: depois de um instante vira pickup
+        s.stuck += dt;
+        if (s.stuck > 0.6) { this.scene.remove(s.mesh); this.pickups.spawn('trident', s.pos.x, s.pos.z); s.state = 'done'; }
+        continue;
+      }
+      if (s.state !== 'fly') continue;
+      s.t += dt;
+      prev.copy(s.pos);
+      s.vel.y += g * dt;
+      s.pos.addScaledVector(s.vel, dt);
+      const dir = s.vel.clone().normalize();
+      // acerto: a ponta (1,2 m à frente da mão) passou por algum corpo neste quadro?
+      for (const f of fighters) {
+        if (f === s.thrower && s.t < 0.3) continue;
+        if (!f.alive || f.fin) continue;
+        tip.copy(s.pos).addScaledVector(dir, 1.15);
+        const from = prev.clone().addScaledVector(dir, 1.15);
+        const hit = f.sweepHit?.(from, tip, 0.12);
+        if (hit) {
+          f.receiveHit(s.thrower, 30, { weapon: 'trident', head: hit.y - f.pos.y > 1.4, point: hit, strength: 1.8, push: 4 });
+          this.scene.remove(s.mesh); s.state = 'done';
+          const a = Math.random() * Math.PI * 2;
+          this.pickups.spawn('trident', f.pos.x + Math.sin(a) * 0.9, f.pos.z + Math.cos(a) * 0.9);
+          break;
+        }
+      }
+      if (s.state !== 'fly') continue;
+      // chão: crava com a ponta para baixo; fora da arena: o campo de força derruba ali mesmo
+      const gy = this.terrain.heightAt(s.pos.x, s.pos.z);
+      const out = this.barrier && this.barrier.distanceTo(s.pos.x, s.pos.z) < 0.5;
+      if (s.pos.y + dir.y * 1.15 <= gy + 0.05 || out || s.t > 4) {
+        if (out) { const r = Math.hypot(s.pos.x, s.pos.z) || 1, k = (r - 1.5) / r; s.pos.x *= k; s.pos.z *= k; }
+        s.pos.y = gy + 0.6; s.state = 'stuck';
+      }
+      s.mesh.position.copy(s.pos);
+      s.mesh.quaternion.setFromUnitVectors(up, dir); // a ponta (+Y do modelo) aponta para onde voa
+    }
+    this.list = this.list.filter((s) => s.state !== 'done');
+  }
+}

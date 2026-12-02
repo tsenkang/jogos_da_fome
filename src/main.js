@@ -14,7 +14,7 @@ import { Player } from './systems/Player.js';
 import { Hud } from './ui/Hud.js';
 import { Bot } from './systems/Bot.js';
 import { CombatFx } from './systems/CombatFx.js';
-import { loadWeaponModels, WeaponPickups, WEAPONS } from './systems/Weapons.js';
+import { loadWeaponModels, WeaponPickups, WEAPONS, SpearThrows } from './systems/Weapons.js';
 import { Bridges } from './world/Bridges.js';
 import { loadTreeModels, loadGrassModels } from './world/TreeModels.js';
 import { Grass } from './world/Grass.js';
@@ -110,6 +110,9 @@ const weaponModels = await loadWeaponModels();
 const pickups = new WeaponPickups(scene, weaponModels, terrain);
 for (const [type, x, z] of [['axe', -3, 11], ['trident', 3.5, 10.5], ['axe', -10, 17], ['trident', 10, 16], ['axe', 14, -6], ['trident', -14, -8], ['gsword', 0, 13], ['sword', -6, 14.5], ['gsword', 16, 4], ['sword', -16, 2]]) pickups.spawn(type, x, z);
 player.pickups = bot.p.pickups = pickups;
+// Lanças arremessadas (tecla X com o tridente)
+const throws = new SpearThrows({ scene, models: weaponModels, pickups, terrain, barrier });
+player.onThrow = bot.p.onThrow = (who, from, dir) => { throws.launch(who, from, dir); audio.whoosh?.(1.6); };
 function grab(who) { // pega a arma mais perto (larga a que estiver na mão)
   const it = pickups.nearest(who.pos.x, who.pos.z, 2.3);
   if (!it) return false;
@@ -141,6 +144,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyV') attack('kick');
   if (e.code === 'KeyT') { audio.start(); grab(player); }
   if (e.code === 'KeyG') player.dropWeapon();
+  if (e.code === 'KeyX') { audio.start(); player.tryThrow(); } // arremessa o tridente
   if (e.code === 'KeyC') player.toggleCrouch();
   if (e.code === 'KeyR') { audio.start(); player.tryFinisher(); } // finalização: arremesso de ombro
   if (e.code === 'KeyB') { bot.hostile = !bot.hostile; hud.message(bot.hostile ? 'BOT: LUTA' : 'BOT: BONECO'); }
@@ -183,7 +187,7 @@ let countdown = 6;
 player.frozen = true;
 let lastShown = -1;
 const startGames = () => { countdown = 0; player.frozen = false; bot.p.frozen = false; hud.count('QUE OS JOGOS COMECEM!'); setTimeout(() => hud.count(''), 2200); audio.cannon(); };
-window.__game = { camDist: (d) => { camDist = d; }, pickups, weaponModels, grab, water, bot, startGames, corn, player, terrain, barrier, ARENA, THREE, camera, setCam: (y, p) => { camYaw = y; camPitch = p; }, input, scene, renderer };
+window.__game = { camDist: (d) => { camDist = d; }, pickups, weaponModels, grab, water, bot, startGames, corn, player, terrain, barrier, ARENA, THREE, camera, setCam: (y, p) => { camYaw = y; camPitch = p; }, input, scene, renderer, __thr: throws };
 
 // ---------------- Laço principal ----------------
 let last = performance.now();
@@ -226,6 +230,7 @@ function frame() {
   { const pk = !player.finishTarget() && pickups.nearest(player.pos.x, player.pos.z, 2.3);
     hud.prompt(player.finishTarget() ? 'R — FINALIZAR' : pk ? `T — PEGAR ${WEAPONS[pk.type].label}` : ''); }
   pickups.update(dt);
+  throws.update(cdt, player.fighters);
   vegetation.update(player.pos);
   grass.update(player.pos, t);
   let bi = 0; for (let i = 1; i < w.length; i++) if (w[i] > w[bi]) bi = i;

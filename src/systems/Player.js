@@ -42,6 +42,8 @@ export const ATTACKS = {
   trident: { variants: ['trA', 'trB', 'trC'] },
   trA: { clip: 'trThrust', weapon: 'trident', cost: 16, dmg: 15, windows: [[0.3, 0.55]], close: 1.6, reach: 2.7, speed: 1.05, cooldown: 0.45, strength: 1.3, push: 1.5, hitR: 0.09 },
   trB: { clip: 'trSweep', weapon: 'trident', cost: 18, dmg: 12, windows: [[0.3, 0.6]], close: 1.5, reach: 2.6, speed: 1.05, cooldown: 0.5, strength: 1.4, push: 3, hitR: 0.1 },
+  // Arremesso (tecla X): sem janela de acerto corpo a corpo; a lança sai da mão em `release` (fração do clipe).
+  trThrow: { clip: 'trThrow', weapon: 'trident', throw: true, release: 0.43, cost: 20, dmg: 0, windows: [], close: 99, reach: 0, speed: 1.0, cooldown: 0.4, strength: 1 },
   trC: { clip: 'trStab', weapon: 'trident', cost: 22, dmg: 19, windows: [[0.4, 0.6]], close: 1.4, reach: 2.4, speed: 1.05, cooldown: 0.55, strength: 1.6, push: 1, hitR: 0.09 },
   elbow: { cost: 12, dmg: 15, windows: [[0.3, 0.6]], bones: ['RightForeArm', 'LeftForeArm', 'RightHand', 'LeftHand'], close: 0.62, reach: 1.6, speed: 1.3, cooldown: 0.9, strength: 1.5 },
 };
@@ -300,6 +302,15 @@ export class Player {
     return true;
   }
 
+  /** Arremessa o tridente (tecla X): mira no inimigo mais perto à frente, até 25 m. */
+  tryThrow() {
+    if (this.weapon?.type !== 'trident' || !this.actions?.trThrow) return false;
+    const t = this.nearestEnemy(25, Math.cos(0.6));
+    const ok = this.tryAttack('trThrow', t ? Math.atan2(t.pos.x - this.pos.x, t.pos.z - this.pos.z) : null);
+    if (ok) this.attack.aim = t;
+    return ok;
+  }
+
   /** O ataque da vez: a arma na mão, se houver, senão o soco. */
   get mainAttack() { return this.weapon?.type ?? 'punch'; }
 
@@ -522,6 +533,19 @@ export class Player {
           const dx = near.pos.x - this.pos.x, dz = near.pos.z - this.pos.z, d = Math.hypot(dx, dz);
           if (d > spec.close) { const k = Math.min(2.6 * dt, d - spec.close) / d; this.pos.x += dx * k; this.pos.z += dz * k; }
         }
+      }
+      if (spec.throw && !a.released && f >= spec.release && this.weapon?.type === 'trident') {
+        // solta a lança: sai da mão na direção da mira (alvo travado ou para onde o corpo olha)
+        a.released = true;
+        this.weapon.holder.updateWorldMatrix(true, false);
+        const from = this.weapon.holder.getWorldPosition(new THREE.Vector3());
+        const t = a.aim;
+        const to = t ? new THREE.Vector3(t.pos.x, t.pos.y + 1.15, t.pos.z) : from.clone().add(new THREE.Vector3(Math.sin(this.yaw), 0.08, Math.cos(this.yaw)));
+        const dist = Math.hypot(to.x - from.x, to.z - from.z);
+        const dir = to.clone().sub(from).normalize();
+        dir.y += Math.min(0.25, dist * 0.012); // compensa um pouco a queda
+        this.unequip(false);
+        this.onThrow?.(this, from, dir.normalize());
       }
       spec.windows.forEach(([w0, w1], wi) => {
         if (a.landed[wi] || f < w0 || f > w1) return;
