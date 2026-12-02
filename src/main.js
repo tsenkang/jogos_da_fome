@@ -114,6 +114,7 @@ player.pickups = bot.p.pickups = pickups;
 const throws = new SpearThrows({ scene, models: weaponModels, pickups, terrain, barrier });
 player.onThrow = bot.p.onThrow = (who, from, dir) => { throws.launch(who, from, dir); audio.whoosh?.(1.6); };
 function grab(who) { // pega a arma mais perto (larga a que estiver na mão)
+  if (who.fin || !who.alive) return false; // no meio da finalização (ou morto) não troca de arma
   const it = pickups.nearest(who.pos.x, who.pos.z, 2.3);
   if (!it) return false;
   const old = who.weapon?.type;
@@ -143,7 +144,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyU') attack('uppercut');
   if (e.code === 'KeyV') attack('kick');
   if (e.code === 'KeyT') { audio.start(); grab(player); }
-  if (e.code === 'KeyG') player.dropWeapon();
+  if (e.code === 'KeyG' && !player.fin) player.dropWeapon();
   if (e.code === 'KeyX') { audio.start(); player.tryThrow(); } // arremessa o tridente
   if (e.code === 'KeyC') player.toggleCrouch();
   if (e.code === 'KeyR') { audio.start(); player.tryFinisher(); } // finalização: arremesso de ombro
@@ -208,7 +209,8 @@ function frame() {
   bot.update(cdt, player);
   // Os lutadores não se atravessam.
   { const dx = bot.p.pos.x - player.pos.x, dz = bot.p.pos.z - player.pos.z, d = Math.hypot(dx, dz);
-    if (d < 0.85 && d > 1e-4 && bot.p.alive && player.alive) { const k = (0.85 - d) / 2 / d; player.pos.x -= dx * k; player.pos.z -= dz * k; bot.p.pos.x += dx * k; bot.p.pos.z += dz * k; } }
+    // (na finalização não: os corpos seguem o clipe, colados de propósito; empurrar só sacudia `pos` e a câmera)
+    if (d < 0.85 && d > 1e-4 && bot.p.alive && player.alive && !player.fin && !bot.p.fin) { const k = (0.85 - d) / 2 / d; player.pos.x -= dx * k; player.pos.z -= dz * k; bot.p.pos.x += dx * k; bot.p.pos.z += dz * k; } }
   barrier.update(dt, player.pos);
 
   // Câmera em terceira pessoa (a câmera do jogo olha para -Z quando camYaw = 0).

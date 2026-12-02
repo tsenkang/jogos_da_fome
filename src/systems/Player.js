@@ -443,6 +443,14 @@ export class Player {
       who.attack = null; who.react = null; who.guardW = 0; who.vel.set(0, 0, 0); who.turnTo = null;
       const a = who.actions[name]; a.reset(); a.time = F.t0; a.timeScale = F.speed; a.play();
       who.fin = { role, name, t: 0, dur, T, theta, off: offset, other, hit: false, y: who.pos.y, s, clip: a.getClip(), F };
+      if (role === 'vic') {
+        // A vítima pode estar agachada, de guarda ou com a arma erguida: as camadas antigas (a de segurar a
+        // arma pesa 8) levavam ~0,3 s para sumir e a pose do clipe chegava fraca/errada no começo. Zera tudo
+        // e deixa o blendPose fazer a transição suave da pose anterior para a do clipe.
+        who.crouch = false; who.look = null;
+        for (const n in who.w) { who.w[n] = n === name ? 1 : 0; who.actions[n].setEffectiveWeight(who.w[n]); }
+        who.forceSnap = 0.15;
+      }
     };
     mk('agg', this, F.agg, v, new THREE.Vector3());
     mk('vic', v, F.vic, this, off);
@@ -461,7 +469,9 @@ export class Player {
     const F = f.F ?? FINISHER;
     if (f.role === 'vic' && !f.hit && f.t * F.speed >= F.landing - F.t0) {
       f.hit = true;
-      const p = this.pos.clone(); p.y += 0.3;
+      // faíscas onde a lança entra (o peito), não na altura do joelho
+      const p = new THREE.Vector3();
+      if (this.bones.Spine1 || this.bones.Spine) (this.bones.Spine1 || this.bones.Spine).getWorldPosition(p); else p.copy(this.pos).setY(this.pos.y + 1.2);
       this.hurt(F.dmg, 'combat', f.other);
       this.combat?.hit({ point: p, strength: 2.2, victim: this, attacker: f.other, blocked: false });
     }
@@ -470,7 +480,11 @@ export class Player {
       // vítima morta: o corpo fica na pose final do clipe (sem pular para a queda por código) até renascer
       this.actions[f.name].paused = true;
       this.deadT -= dt;
-      if (this.deadT <= 0) { this.endFinisher(); this.respawn(); return; }
+      if (this.deadT <= 0) { // renasce direto em pé no ponto de partida (sem passar pelo endFinisher, que
+        // levaria o corpo para o fim do clipe e o faria "levantar do chão" no ponto de renascer)
+        const a = this.actions[f.name]; a.paused = false; a.stop(); this.w[f.name] = 0; a.setEffectiveWeight(0);
+        this.fin = null; this.respawn(); this.animate(dt, false, false); return;
+      }
     } else if (f.t >= total) this.endFinisher();
     else if (f.t >= f.dur) { // clipe acabou: segura a última pose (o corpo no chão)
       const a = this.actions[f.name]; a.paused = true;
@@ -641,6 +655,14 @@ export class Player {
     this.stun = 0; this.lie = 0; this.health = 100; this.deadT = 0;
     this.attack = null; this.react = null; this.limp = false; this.lieSign = 1;
     this.stamina = 100; this.knock.set(0, 0, 0);
+    this.fin = null; this.crouch = false; this.guardW = 0; this.turnTo = null; this.look = null;
+    // nasce já na pose de pé: nada de misturar com a pose de morte do quadro anterior
+    this.forceSnap = 0; this.snap = null; this.blend = 1; this.lastMode = null;
+    if (this.root) this.root.position.copy(this.pos);
+    if (this.w && this.actions) { // pesos: só o parado (da arma, se tiver), sem resto da pose anterior
+      const ST = STYLES[this.weapon?.type], idle = ST && this.actions[ST.idle] ? ST.idle : 'idle';
+      for (const n in this.w) { this.w[n] = n === idle ? 1 : 0; this.actions[n].setEffectiveWeight(this.w[n]); if (n === idle) this.actions[n].play(); }
+    }
     this.hud.setHealth(1); this.hud.dead?.(false);
   }
 
