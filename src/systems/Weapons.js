@@ -68,7 +68,11 @@ export async function loadWeaponModels() {
     g.translate(-(b.min.x + b.max.x) / 2, -(b.min.y + b.max.y) / 2, -b.min.z);
     g.scale(k, k, k);
     g.translate(0, 0, 0.03);
-    const m = new THREE.Mesh(g, mesh.material);
+    // O modelo vem como metal puro (metalness 1): sem mapa de ambiente na cena, metal puro fica preto.
+    const mat = mesh.material.clone();
+    mat.metalness = 0.35; mat.roughness = Math.max(mat.roughness ?? 0.6, 0.55);
+    if (mat.map) mat.map.colorSpace = THREE.SRGBColorSpace;
+    const m = new THREE.Mesh(g, mat);
     m.castShadow = true;
     out.shield = { object: m };
   }).catch((e) => console.warn('Escudo indisponível', e));

@@ -82,7 +82,7 @@ const REACTS = {
 };
 /** Pegada no referencial da mão (clipes de arma do Mixamo): giro em volta do cabo e posição na palma (m). */
 /** Escudo no antebraço esquerdo (referencial do osso, m e rad): costas do antebraço, perto do punho. */
-const SHIELD = { x: 0, y: 0.17, z: -0.07, rx: 0, ry: 0, rz: 0 };
+const SHIELD = { x: 0, y: 0.17, z: -0.05, rx: 0, ry: Math.PI, rz: 0 };
 const GRIP = { axe: { spin: 0, y: 0.085, z: 0.025 }, gsword: { spin: 0, y: 0.085, z: 0.025 }, sword: { spin: 0, y: 0.085, z: 0.025 } };
 /**
  * Postura de cada arma (clipes do Mixamo): parado, andar nas 4 direções, correr, bloqueio, agachado.
