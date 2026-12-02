@@ -38,7 +38,11 @@ export const ATTACKS = {
   swC: { clip: 'swAttack', weapon: 'sword', cost: 14, dmg: 16, windows: [[0.33, 0.7]], close: 1.0, reach: 1.9, speed: 1.1, cooldown: 0.4, strength: 1.2, push: 1.2, hitR: 0.09 },
   axeB: { clip: 'axBackhand', weapon: 'axe', cost: 20, dmg: 22, windows: [[0.42, 0.68]], close: 1.15, reach: 2.1, speed: 1.45, cooldown: 0.55, strength: 1.5, push: 3, hitR: 0.12 },
   // Só o tridente usa o clipe Double Dagger Stab (duas estocadas): uma janela de acerto para cada.
-  trident: { clip: 'daggerStab', weapon: 'trident', cost: 18, dmg: 12, windows: [[0.33, 0.5], [0.79, 0.96]], close: 1.7, reach: 2.7, speed: 1.2, cooldown: 0.9, strength: 1.2, push: 0.6, hitR: 0.09 },
+  // Tridente: golpes animados à mão (scripts/author-trident.mjs) — estocada, varrida baixa e golpe de cima.
+  trident: { variants: ['trA', 'trB', 'trC'] },
+  trA: { clip: 'trThrust', weapon: 'trident', cost: 16, dmg: 15, windows: [[0.3, 0.55]], close: 1.6, reach: 2.7, speed: 1.05, cooldown: 0.45, strength: 1.3, push: 1.5, hitR: 0.09 },
+  trB: { clip: 'trSweep', weapon: 'trident', cost: 18, dmg: 12, windows: [[0.3, 0.6]], close: 1.5, reach: 2.6, speed: 1.05, cooldown: 0.5, strength: 1.4, push: 3, hitR: 0.1 },
+  trC: { clip: 'trStab', weapon: 'trident', cost: 22, dmg: 19, windows: [[0.4, 0.6]], close: 1.4, reach: 2.4, speed: 1.05, cooldown: 0.55, strength: 1.6, push: 1, hitR: 0.09 },
   elbow: { cost: 12, dmg: 15, windows: [[0.3, 0.6]], bones: ['RightForeArm', 'LeftForeArm', 'RightHand', 'LeftHand'], close: 0.62, reach: 1.6, speed: 1.3, cooldown: 0.9, strength: 1.5 },
 };
 /** Reações por golpe e altura do impacto (cabeça / corpo): coerentes com onde o golpe pegou. */
@@ -75,6 +79,9 @@ const REACTS = {
   swB: { head: ['hitFace', 'reactRight'], body: ['hitBody', 'reactRight'] },
   swC: { head: ['hitHead'], body: ['hitBody', 'reactGut'] },
   trident: { head: ['hitFace'], body: ['hitBody', 'takePunch'] },
+  trA: { head: ['hitFace', 'hitHead'], body: ['reactGut', 'hitBody'] },
+  trB: { head: ['reactRight', 'hitFace'], body: ['reactRight', 'hitBody'] },
+  trC: { head: ['hitHead', 'reactGut'], body: ['reactGut'] },
   uppercut: { head: ['hitUppercut'], body: ['hitBody'] },
   kick: { head: ['hitBody'], body: ['hitBody', 'takePunch'] },
   punch: { head: ['hitFace', 'takePunch'], body: ['hitBody', 'takePunch'] },
@@ -83,21 +90,23 @@ const REACTS = {
 /** Pegada no referencial da mão (clipes de arma do Mixamo): giro em volta do cabo e posição na palma (m). */
 /** Escudo no antebraço esquerdo (referencial do osso, m e rad): costas do antebraço, perto do punho. */
 const SHIELD = { x: 0, y: 0.17, z: -0.05, rx: 0, ry: Math.PI, rz: 0 };
-const GRIP = { axe: { spin: 0, y: 0.085, z: 0.025 }, gsword: { spin: 0, y: 0.085, z: 0.025 }, sword: { spin: 0, y: 0.085, z: 0.025 } };
+const GRIP = { trident: { spin: 0, y: 0.085, z: 0.025 }, axe: { spin: 0, y: 0.085, z: 0.025 }, gsword: { spin: 0, y: 0.085, z: 0.025 }, sword: { spin: 0, y: 0.085, z: 0.025 } };
 /**
  * Postura de cada arma (clipes do Mixamo): parado, andar nas 4 direções, correr, bloqueio, agachado.
  * `v` = velocidade (m/s) em que cada clipe de andar/correr foi gravado (para os pés não deslizarem).
  */
 const STYLES = {
+  // Tridente: pernas dos clipes comuns (andar, de lado, para trás) e a parte de cima segurando a lança (trHold).
+  trident: { idle: 'axIdle', walk: 'walk', walkB: 'axWalkB', walkL: 'strafeL', walkR: 'strafeR', run: 'run', runB: 'axRunB', block: 'trHold', hold: 'trHold', crouch: 'crouchIdle', v: { walk: 1.5, walkB: 0.95, walkL: 1.73, walkR: 1.73, run: 4.6, runB: 1.95 } },
   axe: { idle: 'axIdle', walk: 'axWalk', walkB: 'axWalkB', walkL: 'axWalkL', walkR: 'axWalkR', run: 'axRun', runB: 'axRunB', block: 'axBlock', blockHit: 'axBlockHit', crouch: 'axCrouchIdle', v: { walk: 1.05, walkB: 0.95, walkL: 0.97, walkR: 1.09, run: 2.54, runB: 1.95 } },
   gsword: { idle: 'gsIdle', walk: 'gsWalk', walkB: 'gsWalkB', walkL: 'gsWalkL', walkR: 'gsWalkR', run: 'gsRun', runB: 'gsRunB', block: 'gsBlock', crouch: 'gsCrouchIdle', v: { walk: 1.11, walkB: 1.03, walkL: 1.18, walkR: 1.27, run: 4.37, runB: 2.64 } },
   sword: { idle: 'swIdle', walk: 'swWalk', walkB: 'swWalkB', walkL: 'swWalkL', walkR: 'swWalkR', run: 'swRun', runB: 'swRunB', block: 'swBlock', blockHit: 'swBlockHit', crouch: 'swCrouchIdle', v: { walk: 1.5, walkB: 1.14, walkL: 1.09, walkR: 1.23, run: 4.15, runB: 4.39 } },
 };
-const STYLE_LOOPS = Object.values(STYLES).flatMap((st) => ['idle', 'walk', 'walkB', 'walkL', 'walkR', 'run', 'runB', 'crouch'].map((k) => st[k]));
+const STYLE_LOOPS = Object.values(STYLES).filter(Boolean).flatMap((st) => ['idle', 'walk', 'walkB', 'walkL', 'walkR', 'run', 'runB', 'crouch'].map((k) => st[k]));
 /** Clipes em loop (o resto toca uma vez). ax* = com o machado na mão. */
 const LOOPED = [...STYLE_LOOPS, 'crouchIdle', 'sneakL', 'sneakR', 'idle', 'walk', 'run', 'strafeL', 'strafeR', 'strafeRunL', 'strafeRunR', 'fallIdle', 'axIdle', 'axWalk', 'axWalkB', 'axWalkL', 'axWalkR', 'axRun', 'axRunB'];
 /** Camadas só da parte de cima do corpo (por cima de andar/parado). */
-const UPPER = ['block', ...Object.values(STYLES).map((st) => st.block)];
+const UPPER = [...new Set(['block', ...Object.values(STYLES).flatMap((st) => [st.block, st.hold].filter(Boolean))])];
 const ONESHOTS = ['punch', 'elbow', 'hitBody', 'hitHead', 'hitFace', 'takePunch', 'throwAgg', 'throwVic'];
 /**
  * Finalização "Arremesso de ombro" (dois clipes do Mixamo feitos juntos: agressor e vítima).
@@ -784,7 +793,7 @@ export class Player {
       }
       // Morte por lança com o clipe de queda: vira de frente para quem matou e cai para trás, para longe dele.
       // (só para morte por lança: o clipe é de quem leva uma lançada; finalização e outros golpes caem como antes)
-      if (cause === 'combat' && weapon === 'trident' && !this.fin && this.actions?.death && !this.swimming) {
+      if (cause === 'combat' && (ATTACKS[weapon]?.weapon ?? weapon) === 'trident' && !this.fin && this.actions?.death && !this.swimming) {
         this.dying = true; this.react = null; this.fin = null;
         if (attacker) this.yaw = Math.atan2(attacker.pos.x - this.pos.x, attacker.pos.z - this.pos.z);
         this.turnTo = null;
@@ -927,6 +936,7 @@ export class Player {
     // Guarda: a camada de cima (braços) domina o andar/parado quanto mais erguida estiver a guarda.
     const blk = armed && W[ST.block] ? ST.block : 'block';
     if (W[blk]) tgt[blk] = one ? 0 : this.guardW * 8;
+    if (armed && ST.hold && W[ST.hold]) tgt[ST.hold] = one ? 0 : 8; // braços segurando a arma por cima do andar
     const k = 1 - Math.exp(-dt * (one ? 13 : 8));
     for (const n in W) { w[n] += ((tgt[n] ?? 0) - w[n]) * k; W[n].setEffectiveWeight(w[n]); }
     W.walk.timeScale = clamp(spd / WALK_NATURAL, 0.5, 2.2);
