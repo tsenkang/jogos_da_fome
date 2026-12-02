@@ -102,38 +102,52 @@ const GUARD = { G: [-0.14, 1.04, 0.12], sYaw: 0.05, sPitch: 0.14, roll: 0, yaw: 
 const K = (t, ease, over) => ({ t, ease, p: { ...GUARD, ...over } });
 const MOVES = {
   // Guarda com respiração: o quadril desce 1,2 cm e o tronco gira/inclina um pouco, em ciclo de 2 s (loop sem emenda).
-  trHold: [K(0, 'io', {}), K(1, 'io', { hipY: -0.012, yaw: -0.33, bend: 0.065, G: [-0.14, 1.03, 0.12] }), K(2, 'io', {})],
+  trHold: [
+    K(0, 'io', {}),
+    K(0.7, 'io', { G: [-0.137, 1.056, 0.124], sYaw: 0.075, sPitch: 0.165, roll: 0.04, yaw: -0.31, bend: 0.04, hipY: 0.006 }),
+    K(1.3, 'io', { G: [-0.143, 1.03, 0.132], sYaw: 0.03, sPitch: 0.125, roll: -0.03, yaw: -0.335, bend: 0.075, hipY: -0.02, hipZ: 0.015, hipYaw: -0.17 }),
+    K(1.95, 'io', { G: [-0.141, 1.035, 0.124], sYaw: 0.065, sPitch: 0.13, roll: 0.015, yaw: -0.305, bend: 0.06, hipY: -0.012, hipZ: 0.007, hipYaw: -0.155 }),
+    K(2.6, 'io', {}),
+  ],
   // Estocada longa: recua a lança, avança o pé da frente e crava em linha reta.
   trThrust: [
     K(0, 'io', {}),
-    K(0.22, 'out', { G: [-0.24, 1.08, -0.30], yaw: -0.8, bend: -0.02, hipY: -0.04, hipZ: -0.12, sPitch: 0.1, lh: 0.42 }),
-    K(0.34, 'in', { G: [-0.02, 1.16, 0.58], sYaw: 0.02, sPitch: 0.03, yaw: 0.15, bend: 0.18, hipY: -0.1, hipZ: 0.2, step: 0.22, lh: 0.55 }),
-    K(0.46, 'out', { G: [-0.02, 1.16, 0.58], sYaw: 0.02, sPitch: 0.03, yaw: 0.2, bend: 0.2, hipY: -0.11, hipZ: 0.22, step: 0.22, lh: 0.55 }),
+    K(0.22, 'out', { G: [-0.25, 1.07, -0.30], sPitch: 0.1, yaw: -0.84, bend: -0.06, hipYaw: -0.3, hipY: -0.06, hipZ: -0.15, lh: 0.42 }),
+    K(0.28, 'io', { G: [-0.25, 1.07, -0.33], sPitch: 0.09, yaw: -0.88, bend: -0.08, hipYaw: -0.34, hipY: -0.07, hipZ: -0.17, lh: 0.42 }),
+    K(0.36, 'in', { G: [-0.02, 1.15, 0.60], sYaw: 0.02, sPitch: 0.03, yaw: 0.18, bend: 0.2, hipYaw: 0.05, hipY: -0.11, hipZ: 0.22, step: 0.24, lh: 0.56 }),
+    K(0.40, 'out', { G: [-0.02, 1.15, 0.585], sYaw: 0.02, sPitch: 0.03, yaw: 0.17, bend: 0.19, hipYaw: 0.04, hipY: -0.115, hipZ: 0.21, step: 0.24, lh: 0.56 }),
+    K(0.52, 'io', { G: [-0.03, 1.14, 0.575], sYaw: 0.02, sPitch: 0.04, yaw: 0.15, bend: 0.18, hipYaw: 0.03, hipY: -0.115, hipZ: 0.2, step: 0.24, lh: 0.55 }),
+    K(0.72, 'io', { G: [-0.12, 1.06, 0.22], sYaw: 0.04, sPitch: 0.11, yaw: -0.2, bend: 0.08, hipYaw: -0.1, hipY: -0.03, hipZ: 0.03, step: 0.05, lh: 0.5 }),
     K(1.0, 'io', {}),
   ],
   // Varrida baixa: da direita para a esquerda, girando o tronco, a ponta passa na altura da cintura.
   trSweep: [
     K(0, 'io', {}),
-    K(0.30, 'out', { G: [-0.24, 1.06, 0.02], sYaw: -1.5, sPitch: -0.03, yaw: -0.95, hipYaw: -0.65, hipY: -0.03, lh: 0.45 }),
-    K(0.50, 'in', { G: [-0.06, 1.05, 0.5], sYaw: -0.05, sPitch: -0.03, yaw: -0.05, hipYaw: 0, hipY: -0.1, bend: 0.18, step: 0.2, lh: 0.5 }),
-    K(0.64, 'out', { G: [0.1, 1.02, 0.4], sYaw: 1.3, sPitch: 0.0, yaw: 0.55, hipYaw: 0.4, hipY: -0.1, bend: 0.15, step: 0.2, lh: 0.5 }),
+    K(0.26, 'out', { G: [-0.28, 1.04, -0.04], sYaw: -1.6, sPitch: -0.02, roll: 0.1, yaw: -1.05, hipYaw: -0.7, hipY: -0.05, hipZ: -0.08, bend: 0.02, lh: 0.44 }),
+    K(0.36, 'in', { G: [-0.26, 1.03, 0.08], sYaw: -1.35, sPitch: -0.03, roll: 0.1, yaw: -0.8, hipYaw: -0.2, hipY: -0.08, hipZ: 0.02, bend: 0.1, step: 0.12, lh: 0.46 }),
+    K(0.47, 'in', { G: [-0.07, 1.01, 0.56], sYaw: -0.1, sPitch: -0.04, yaw: -0.05, hipYaw: 0.2, hipY: -0.11, hipZ: 0.12, bend: 0.18, step: 0.22, lh: 0.5 }),
+    K(0.58, 'out', { G: [0.14, 1.02, 0.38], sYaw: 1.35, sPitch: -0.02, roll: -0.1, yaw: 0.6, hipYaw: 0.45, hipY: -0.11, hipZ: 0.12, bend: 0.16, step: 0.22, lh: 0.5 }),
+    K(0.74, 'io', { G: [0.18, 1.04, 0.28], sYaw: 1.8, sPitch: 0.02, roll: -0.12, yaw: 0.8, hipYaw: 0.5, hipY: -0.1, hipZ: 0.08, bend: 0.12, step: 0.2, lh: 0.49 }),
     K(1.15, 'io', {}),
   ],
   // Golpe de cima: ergue a lança acima da cabeça e crava para baixo e para a frente.
   trStab: [
     K(0, 'io', {}),
-    K(0.36, 'out', { G: [-0.30, 1.68, -0.12], sYaw: 0.05, sPitch: -0.45, roll: 0.5, yaw: -0.35, bend: -0.12, hipY: 0.02, lh: 0.4 }),
-    K(0.54, 'in', { G: [-0.22, 1.3, 0.62], sYaw: 0.12, sPitch: -0.36, roll: 0.2, yaw: 0.05, bend: 0.28, hipY: -0.17, hipZ: 0.2, step: 0.29, lh: 0.45 }),
-    K(0.66, 'out', { G: [-0.21, 1.25, 0.66], sYaw: 0.12, sPitch: -0.38, roll: 0.2, yaw: 0.06, bend: 0.3, hipY: -0.18, hipZ: 0.2, step: 0.29, lh: 0.45 }),
+    K(0.30, 'out', { G: [-0.60, 1.60, -0.12], sYaw: 0.30, sPitch: -0.30, roll: 0.5, yaw: -0.45, bend: -0.16, hipYaw: -0.22, hipY: 0.01, hipZ: -0.06, lh: 0.4 }),
+    K(0.42, 'io', { G: [-0.61, 1.63, -0.15], sYaw: 0.30, sPitch: -0.28, roll: 0.5, yaw: -0.48, bend: -0.18, hipYaw: -0.24, hipY: 0.01, hipZ: -0.07, lh: 0.4 }),
+    K(0.56, 'in', { G: [-0.27, 1.28, 0.76], sYaw: 0.10, sPitch: -0.38, roll: 0.2, yaw: 0.08, bend: 0.32, hipYaw: 0.05, hipY: -0.19, hipZ: 0.22, step: 0.32, lh: 0.45 }),
+    K(0.66, 'out', { G: [-0.25, 1.24, 0.66], sYaw: 0.10, sPitch: -0.40, roll: 0.2, yaw: 0.06, bend: 0.34, hipYaw: 0.04, hipY: -0.21, hipZ: 0.20, step: 0.32, lh: 0.45 }),
+    K(0.86, 'io', { G: [-0.22, 1.12, 0.30], sYaw: 0.07, sPitch: -0.05, roll: 0.1, yaw: -0.18, bend: 0.14, hipYaw: -0.08, hipY: -0.08, hipZ: 0.06, step: 0.12, lh: 0.47 }),
     K(1.2, 'io', {}),
   ],
 };
 // Arremesso: ergue a lança acima do ombro (braço esquerdo aponta o alvo), chicoteia o braço e solta em ~0,46 s.
 MOVES.trThrow = [
   K(0, 'io', {}),
-  K(0.34, 'out', { G: [-0.42, 1.55, -0.22], sYaw: 0.04, sPitch: 0.1, roll: 0.4, yaw: -0.85, bend: -0.12, hipYaw: -0.3, hipY: -0.02, hipZ: -0.06, free: 1, aimL: [0.32, 1.45, 0.5] }),
-  K(0.46, 'in', { G: [-0.12, 1.58, 0.42], sYaw: 0.02, sPitch: 0.02, roll: 0.1, yaw: 0.35, bend: 0.22, hipYaw: 0.18, hipY: -0.06, hipZ: 0.14, step: 0.25, free: 1, aimL: [0.26, 1.02, -0.08] }),
-  K(0.62, 'out', { G: [0.04, 1.22, 0.5], sYaw: 0.1, sPitch: -0.35, roll: 0.1, yaw: 0.5, bend: 0.36, hipYaw: 0.22, hipY: -0.1, hipZ: 0.18, step: 0.25, free: 1, aimL: [0.24, 0.98, -0.12] }),
+  K(0.30, 'out', { G: [-0.38, 1.58, -0.68], sYaw: 0.06, sPitch: 0.18, roll: 0.35, yaw: -1.15, bend: -0.22, hipYaw: -0.5, hipY: -0.04, hipZ: -0.16, free: 1, aimL: [0.36, 1.5, 0.75] }),
+  K(0.40, 'io', { G: [-0.34, 1.62, -0.56], sYaw: 0.05, sPitch: 0.14, roll: 0.35, yaw: -0.85, bend: -0.08, hipYaw: 0.05, hipY: -0.06, hipZ: 0.04, step: 0.3, free: 1, aimL: [0.36, 1.45, 0.7] }),
+  K(0.47, 'in', { G: [-0.12, 1.68, 0.45], sYaw: 0.02, sPitch: 0.04, roll: 0.1, yaw: 0.35, bend: 0.22, hipYaw: 0.3, hipY: -0.08, hipZ: 0.16, step: 0.3, free: 1, aimL: [0.3, 1.1, -0.12] }),
+  K(0.64, 'out', { G: [0.18, 1.02, 0.4], sYaw: 0.2, sPitch: -0.3, roll: 0.1, yaw: 0.6, bend: 0.45, hipYaw: 0.35, hipY: -0.12, hipZ: 0.2, step: 0.3, free: 1, aimL: [0.3, 1.0, -0.2] }),
   K(1.1, 'io', { free: 0.4 }),
 ];
 const EASE = { io: (u) => u * u * (3 - 2 * u), in: (u) => u * u * u, out: (u) => 1 - (1 - u) ** 3 };
