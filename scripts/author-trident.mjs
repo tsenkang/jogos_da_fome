@@ -105,32 +105,32 @@ const MOVES = {
   // Estocada longa: recua a lança, avança o pé da frente e crava em linha reta.
   trThrust: [
     K(0, 'io', {}),
-    K(0.28, 'out', { G: [-0.22, 1.08, -0.18], yaw: -0.6, bend: -0.02, hipY: -0.04, hipZ: -0.08, sPitch: 0.1, lh: 0.42 }),
-    K(0.40, 'in', { G: [-0.02, 1.16, 0.58], sYaw: 0.02, sPitch: 0.03, yaw: 0.15, bend: 0.18, hipY: -0.1, hipZ: 0.2, step: 0.22, lh: 0.55 }),
-    K(0.52, 'out', { G: [0.0, 1.15, 0.64], sYaw: 0.02, sPitch: 0.02, yaw: 0.2, bend: 0.2, hipY: -0.11, hipZ: 0.22, step: 0.22, lh: 0.55 }),
+    K(0.22, 'out', { G: [-0.24, 1.08, -0.30], yaw: -0.8, bend: -0.02, hipY: -0.04, hipZ: -0.12, sPitch: 0.1, lh: 0.42 }),
+    K(0.34, 'in', { G: [-0.02, 1.16, 0.58], sYaw: 0.02, sPitch: 0.03, yaw: 0.15, bend: 0.18, hipY: -0.1, hipZ: 0.2, step: 0.22, lh: 0.55 }),
+    K(0.46, 'out', { G: [0.0, 1.15, 0.64], sYaw: 0.02, sPitch: 0.02, yaw: 0.2, bend: 0.2, hipY: -0.11, hipZ: 0.22, step: 0.22, lh: 0.55 }),
     K(1.0, 'io', {}),
   ],
   // Varrida baixa: da direita para a esquerda, girando o tronco, a ponta passa na altura da cintura.
   trSweep: [
     K(0, 'io', {}),
-    K(0.30, 'out', { G: [-0.24, 1.06, 0.02], sYaw: -1.15, sPitch: -0.05, yaw: -0.75, hipYaw: -0.35, hipY: -0.03, lh: 0.45 }),
-    K(0.50, 'in', { G: [-0.06, 1.0, 0.3], sYaw: -0.05, sPitch: -0.12, yaw: -0.05, hipYaw: 0, hipY: -0.1, bend: 0.12, step: 0.1 }),
-    K(0.64, 'out', { G: [0.1, 1.0, 0.22], sYaw: 0.95, sPitch: -0.1, yaw: 0.55, hipYaw: 0.25, hipY: -0.1, bend: 0.12, step: 0.1 }),
+    K(0.30, 'out', { G: [-0.24, 1.06, 0.02], sYaw: -1.5, sPitch: -0.03, yaw: -0.95, hipYaw: -0.5, hipY: -0.03, lh: 0.45 }),
+    K(0.50, 'in', { G: [-0.06, 1.05, 0.5], sYaw: -0.05, sPitch: -0.03, yaw: -0.05, hipYaw: 0, hipY: -0.1, bend: 0.18, step: 0.2, lh: 0.5 }),
+    K(0.64, 'out', { G: [0.1, 1.02, 0.4], sYaw: 1.3, sPitch: 0.0, yaw: 0.55, hipYaw: 0.4, hipY: -0.1, bend: 0.15, step: 0.2, lh: 0.5 }),
     K(1.15, 'io', {}),
   ],
   // Golpe de cima: ergue a lança acima da cabeça e crava para baixo e para a frente.
   trStab: [
     K(0, 'io', {}),
-    K(0.36, 'out', { G: [-0.12, 1.68, -0.05], sYaw: 0.05, sPitch: -0.45, roll: 0.3, yaw: -0.35, bend: -0.12, hipY: 0.02, lh: 0.4 }),
-    K(0.54, 'in', { G: [-0.04, 1.2, 0.42], sYaw: 0.03, sPitch: -0.7, roll: 0.2, yaw: 0.05, bend: 0.38, hipY: -0.17, hipZ: 0.12, step: 0.2, lh: 0.45 }),
-    K(0.66, 'out', { G: [-0.03, 1.15, 0.46], sYaw: 0.03, sPitch: -0.74, roll: 0.2, yaw: 0.06, bend: 0.4, hipY: -0.18, hipZ: 0.13, step: 0.2, lh: 0.45 }),
+    K(0.36, 'out', { G: [-0.30, 1.62, -0.12], sYaw: 0.05, sPitch: -0.45, roll: 0.5, yaw: -0.35, bend: -0.12, hipY: 0.02, lh: 0.4 }),
+    K(0.54, 'in', { G: [-0.04, 1.3, 0.62], sYaw: 0.03, sPitch: -0.42, roll: 0.2, yaw: 0.05, bend: 0.38, hipY: -0.17, hipZ: 0.2, step: 0.29, lh: 0.45 }),
+    K(0.66, 'out', { G: [-0.03, 1.25, 0.66], sYaw: 0.03, sPitch: -0.45, roll: 0.2, yaw: 0.06, bend: 0.4, hipY: -0.18, hipZ: 0.2, step: 0.29, lh: 0.45 }),
     K(1.2, 'io', {}),
   ],
 };
 // Arremesso: ergue a lança acima do ombro (braço esquerdo aponta o alvo), chicoteia o braço e solta em ~0,46 s.
 MOVES.trThrow = [
   K(0, 'io', {}),
-  K(0.34, 'out', { G: [-0.3, 1.62, -0.22], sYaw: 0.04, sPitch: 0.1, roll: 0.25, yaw: -0.85, bend: -0.12, hipYaw: -0.3, hipY: -0.02, hipZ: -0.06, free: 1, aimL: [0.32, 1.45, 0.5] }),
+  K(0.34, 'out', { G: [-0.42, 1.55, -0.22], sYaw: 0.04, sPitch: 0.1, roll: 0.4, yaw: -0.85, bend: -0.12, hipYaw: -0.3, hipY: -0.02, hipZ: -0.06, free: 1, aimL: [0.32, 1.45, 0.5] }),
   K(0.46, 'in', { G: [-0.12, 1.58, 0.42], sYaw: 0.02, sPitch: 0.02, roll: 0.1, yaw: 0.35, bend: 0.22, hipYaw: 0.18, hipY: -0.06, hipZ: 0.14, step: 0.25, free: 1, aimL: [0.26, 1.02, -0.08] }),
   K(0.62, 'out', { G: [0.04, 1.22, 0.5], sYaw: 0.1, sPitch: -0.35, roll: 0.1, yaw: 0.5, bend: 0.36, hipYaw: 0.22, hipY: -0.1, hipZ: 0.18, step: 0.25, free: 1, aimL: [0.24, 0.98, -0.12] }),
   K(1.1, 'io', { free: 0.4 }),

@@ -40,7 +40,7 @@ export const ATTACKS = {
   // Só o tridente usa o clipe Double Dagger Stab (duas estocadas): uma janela de acerto para cada.
   // Tridente: golpes animados à mão (scripts/author-trident.mjs) — estocada, varrida baixa e golpe de cima.
   trident: { variants: ['trA', 'trB', 'trC'] },
-  trA: { clip: 'trThrust', weapon: 'trident', cost: 16, dmg: 15, windows: [[0.3, 0.55]], close: 1.6, reach: 2.7, speed: 1.05, cooldown: 0.45, strength: 1.3, push: 1.5, hitR: 0.09 },
+  trA: { clip: 'trThrust', weapon: 'trident', cost: 16, dmg: 15, windows: [[0.27, 0.5]], close: 1.6, reach: 2.7, speed: 1.05, cooldown: 0.45, strength: 1.3, push: 1.5, hitR: 0.09 },
   trB: { clip: 'trSweep', weapon: 'trident', cost: 18, dmg: 12, windows: [[0.3, 0.6]], close: 1.5, reach: 2.6, speed: 1.05, cooldown: 0.5, strength: 1.4, push: 3, hitR: 0.1 },
   // Arremesso (tecla X): sem janela de acerto corpo a corpo; a lança sai da mão em `release` (fração do clipe).
   trThrow: { clip: 'trThrow', weapon: 'trident', throw: true, release: 0.43, cost: 20, dmg: 0, windows: [], close: 99, reach: 0, speed: 1.0, cooldown: 0.4, strength: 1 },

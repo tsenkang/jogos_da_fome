@@ -1,0 +1,40 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Revisão de animação</title>
+<style>body{margin:0;background:#20232a;color:#ddd;font:12px system-ui}#lab{position:absolute;inset:0;pointer-events:none}#lab div{position:absolute;padding:2px 4px;background:#000a}</style></head>
+<body><canvas id="c"></canvas><div id="lab"></div>
+<script type="module">
+import * as THREE from 'three';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { fetchBinary } from './src/world/binary.js';
+import { loadWeaponModels, makeWeaponMesh } from './src/systems/Weapons.js';
+const q = new URLSearchParams(location.search), clipName = q.get('clip') ?? 'trThrust', N = +(q.get('n') ?? 8);
+const TW = 260, TH = 300, views = [['lado', -Math.PI / 2], ['3/4 frente', Math.PI * 0.2]];
+const canvas = document.getElementById('c'), R = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+R.setSize(TW * N, TH * views.length); R.setScissorTest(true);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0xb9bec6);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x666655, 2.2)); const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(3, 6, 4); scene.add(sun);
+const grid = new THREE.GridHelper(8, 16, 0x333333, 0x888888); scene.add(grid);
+const fbx = new FBXLoader().parse(await fetchBinary('./public/assets/models/Y_Bot.fbx'), '');
+const box = new THREE.Box3().setFromObject(fbx); fbx.scale.multiplyScalar(1.8 / (box.max.y - box.min.y)); fbx.updateMatrixWorld(true);
+fbx.position.y -= new THREE.Box3().setFromObject(fbx).min.y; scene.add(fbx);
+const B = {}; fbx.traverse((o) => { if (o.isBone) { const k = o.name.replace(/mixamorig:?/, ''); B[k] ??= o; } });
+const anims = await (await fetch('./public/assets/models/anims.json')).json();
+const mx = new THREE.AnimationMixer(fbx); const clip = THREE.AnimationClip.parse(anims[clipName]); mx.clipAction(clip).play();
+const models = await loadWeaponModels();
+const w = makeWeaponMesh(models, 'trident'), holder = new THREE.Group(), ws = B.RightHand.getWorldScale(new THREE.Vector3()).x;
+holder.scale.setScalar(1 / ws); holder.quaternion.setFromEuler(new THREE.Euler(0, 0, -Math.PI / 2, 'ZXY')); holder.position.set(0, 0.085 / ws, 0.025 / ws);
+holder.add(w); if (q.get('spear') !== '0') B.RightHand.add(holder);
+// alvo de referência (boneco cinza a 1,6 m à frente)
+const tgt = new THREE.Mesh(new THREE.CapsuleGeometry(0.23, 1.2, 4, 12), new THREE.MeshStandardMaterial({ color: 0x8a3b3b, transparent: true, opacity: 0.35 })); tgt.position.set(0, 0.85, 1.7); scene.add(tgt);
+const cam = new THREE.PerspectiveCamera(38, TW / TH, 0.1, 50), lab = document.getElementById('lab');
+for (let i = 0; i < N; i++) {
+  const t = clip.duration * i / (N - 1); mx.setTime(t); fbx.updateMatrixWorld(true);
+  const hips = B.Hips.getWorldPosition(new THREE.Vector3());
+  views.forEach(([vn, a], j) => {
+    const zoom = q.get('zoom') === 'hand', c = zoom ? B.RightHand.getWorldPosition(new THREE.Vector3()).lerp(B.LeftHand.getWorldPosition(new THREE.Vector3()), 0.5) : new THREE.Vector3(0, 1.05, 0.55);
+    const dist = zoom ? 0.9 : 4.6; cam.position.set(c.x + Math.sin(a) * dist, c.y + (zoom ? 0.25 : 0.45), c.z + Math.cos(a) * dist); cam.lookAt(c);
+    R.setViewport(i * TW, (views.length - 1 - j) * TH, TW, TH); R.setScissor(i * TW, (views.length - 1 - j) * TH, TW, TH); R.render(scene, cam);
+    const d = document.createElement('div'); d.style.left = i * TW + 'px'; d.style.top = j * TH + 'px'; d.textContent = `${clipName} ${vn} t=${t.toFixed(2)}s (${(i / (N - 1) * 100) | 0}%)`; lab.appendChild(d);
+  });
+}
+document.title = 'pronto';
+</script></body></html>
