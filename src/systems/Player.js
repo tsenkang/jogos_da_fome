@@ -21,12 +21,12 @@ export const ATTACKS = {
   // Sem arma, o botão de soco alterna soco simples e jab-cross; a cotovelada alterna as duas cotoveladas.
   punchV: { variants: ['punch', 'jabCross'] },
   elbowV: { variants: ['elbow', 'elbowPunch'] },
-  // Jab-cross (Mixamo): jab de esquerda (0,33–0,50 s) e direto de direita (0,55–0,80 s).
-  jabCross: { cost: 12, dmg: 8, windows: [[0.3, 0.47], [0.52, 0.75]], bones: ['LeftHand', 'RightHand'], close: 0.78, reach: 1.9, speed: 1.25, cooldown: 0.6, strength: 1.1 },
-  // Cotovelada girando (Mixamo Elbow Punch): o cotovelo direito chega em ~0,5 s.
-  elbowPunch: { cost: 12, dmg: 15, windows: [[0.3, 0.5]], bones: ['RightForeArm', 'RightHand'], close: 0.62, reach: 1.6, speed: 1.2, cooldown: 0.9, strength: 1.5 },
-  // Joelhada (Mixamo Illegal Knee): o joelho direito sobe em ~0,45–0,65 s. Curta e forte.
-  knee: { cost: 14, dmg: 17, windows: [[0.34, 0.56]], bones: ['RightLeg', 'RightUpLeg'], close: 0.55, reach: 1.3, speed: 1.15, cooldown: 0.9, strength: 1.6, push: 2 },
+  // Jab-cross (Mixamo, quadros 7–34): jab de esquerda (pico no quadro 13) e direto de direita (pico no 19–21).
+  jabCross: { cost: 10, dmg: 7, windows: [[0.11, 0.3], [0.37, 0.56]], bones: ['LeftHand', 'RightHand'], close: 0.75, reach: 1.9, speed: 1.15, cooldown: 0.55, strength: 1.0 },
+  // Cotovelada girando (Mixamo Elbow Punch, quadros 8–34): o cotovelo varre de 14 a 20 (pico no 16).
+  elbowPunch: { cost: 12, dmg: 15, windows: [[0.22, 0.48]], bones: ['RightForeArm', 'RightHand'], close: 0.6, reach: 1.5, speed: 1.15, cooldown: 0.85, strength: 1.6 },
+  // Joelhada (Mixamo Illegal Knee, quadros 8–40): o joelho sobe de 15 a 23 (topo no 22). Curta e forte.
+  knee: { cost: 14, dmg: 16, windows: [[0.22, 0.5]], bones: ['RightLeg', 'RightUpLeg'], close: 0.5, reach: 1.2, speed: 1.1, cooldown: 0.9, strength: 1.7, push: 2.5 },
   // Uppercut (clipe Boxing): a mão sobe por baixo do queixo → quem apanha usa "Receive Uppercut To The Face".
   uppercut: { cost: 14, dmg: 13, windows: [[0.4, 0.62]], bones: ['LeftHand', 'RightHand'], head: true, close: 0.78, reach: 1.8, speed: 1.35, cooldown: 0.85, strength: 1.3 },
   // Chute (Kicking 1): empurra o inimigo para longe (pouco dano, muito empurrão).
@@ -88,16 +88,16 @@ const REACTS = {
   gsA: { head: ['reactRight', 'bigHead'], body: ['reactRight', 'ribHit', 'sideHit'] },
   gsB: { head: ['hitHead', 'reactLeft'], body: ['reactGut', 'reactLeft'] },
   gsC: { head: ['hitHead', 'reactGut'], body: ['reactGut'] },
-  swA: { head: ['hitFace', 'hitHead'], body: ['hitBody', 'takePunch'] },
+  swA: { head: ['hitFace', 'headHit'], body: ['hitBody', 'takePunch'] },
   swB: { head: ['hitFace', 'reactRight'], body: ['hitBody', 'reactRight'] },
   swC: { head: ['hitHead'], body: ['hitBody', 'reactGut'] },
   trident: { head: ['hitFace'], body: ['hitBody', 'takePunch'] },
-  trA: { head: ['hitFace', 'hitHead'], body: ['reactGut', 'hitBody'] },
+  trA: { head: ['hitFace', 'headHit'], body: ['reactGut', 'hitBody'] },
   trB: { head: ['reactRight', 'hitFace'], body: ['reactRight', 'hitBody'] },
   trC: { head: ['hitHead', 'reactGut'], body: ['reactGut'] },
   uppercut: { head: ['hitUppercut'], body: ['hitBody'] },
   kick: { head: ['hitBody'], body: ['hitBody', 'takePunch'] },
-  punch: { head: ['hitFace', 'takePunch', 'headHit'], body: ['hitBody', 'takePunch'] },
+  punch: { head: ['headHit', 'hitFace', 'takePunch'], body: ['hitBody', 'takePunch'] },
   jabCross: { head: ['headHit', 'hitFace'], body: ['hitBody', 'sideHit'] },
   elbowPunch: { head: ['bigHead', 'hitHead'], body: ['ribHit', 'hitBody'] },
   knee: { head: ['bigHead'], body: ['ribHit', 'sideHit'] },
@@ -119,12 +119,17 @@ const STYLES = {
   sword: { idle: 'swIdle', walk: 'swWalk', walkB: 'swWalkB', walkL: 'swWalkL', walkR: 'swWalkR', run: 'swRun', runB: 'swRunB', block: 'swBlock', blockHit: 'swBlockHit', crouch: 'swCrouchIdle', v: { walk: 1.5, walkB: 1.14, walkL: 1.09, walkR: 1.23, run: 4.15, runB: 4.39 } },
 };
 const STYLE_LOOPS = Object.values(STYLES).filter(Boolean).flatMap((st) => ['idle', 'walk', 'walkB', 'walkL', 'walkR', 'run', 'runB', 'crouch'].map((k) => st[k]));
-/** Esquivas (Mixamo Dodging): clipe, velocidade, trecho invencível e deslocamento (fração do clipe, metros). */
+/**
+ * Esquivas (Mixamo Dodging). O corpo anda pela curva do quadril gravada no clipe (anims.json → root), não por
+ * velocidade fixa: os pés ficam plantados quando a animação planta. inv = trecho invencível (fração do clipe);
+ * o resto é recuperação punível. side = deslocamento lateral (m) da esquiva para o lado. DODGE_COOL = espera depois (anti-spam).
+ */
 const DODGES = {
-  back: { clip: 'dodgeBack', speed: 1.35, cost: 16, inv: [0.03, 0.55], move: { dir: -1, from: 0.16, to: 0.84, dist: 2.0 } },
-  in: { clip: 'dodgeIn', speed: 1.2, cost: 14, inv: [0.04, 0.62], move: { dir: 1, from: 0.08, to: 0.6, dist: 0.6 } },
-  duck: { clip: 'dodgeDuck', speed: 1.25, cost: 12, inv: [0.03, 0.62], move: { dir: -1, from: 0.05, to: 0.4, dist: 0.15 } },
+  back: { clip: 'dodgeBack', speed: 1.5, cost: 18, inv: [0.05, 0.55] },
+  in: { clip: 'dodgeIn', speed: 1.35, cost: 14, inv: [0.06, 0.55] },
+  duck: { clip: 'dodgeDuck', speed: 1.35, cost: 12, inv: [0.08, 0.55], side: 0.4 },
 };
+const DODGE_COOL = 0.3;
 /** Clipes em loop (o resto toca uma vez). ax* = com o machado na mão. */
 const LOOPED = [...STYLE_LOOPS, 'crouchIdle', 'sneakL', 'sneakR', 'idle', 'walk', 'run', 'strafeL', 'strafeR', 'strafeRunL', 'strafeRunR', 'fallIdle', 'axIdle', 'axWalk', 'axWalkB', 'axWalkL', 'axWalkR', 'axRun', 'axRunB'];
 /** Camadas só da parte de cima do corpo (por cima de andar/parado). */
@@ -146,6 +151,9 @@ export const FINISHER_SPEAR = { agg: 'spearAgg', vic: 'spearVic', t0: 0, knock: 
 const LOOKS = ['look1', 'look2', 'look3', 'look4', 'look5', 'look6'];
 /** Clipes longos demais: a reação termina antes (o personagem já voltou à posição de luta). */
 const MAX_DUR = { takePunch: 1.6 };
+// Reações fortes (golpe pesado): pancada na cabeça, nas costelas e de lado (esta com deslocamento do clipe).
+const HEAVY_REACT = { head: 'bigHead', body: 'ribHit', side: 'sideHit' };
+const REACT_SPEED = { headHit: 1.15, bigHead: 1.1, ribHit: 1.1, sideHit: 1.1 };
 
 /**
  * Jogador: modelo Y Bot (FBX do Mixamo, sem animações embutidas → andar, correr, pular,
@@ -265,6 +273,7 @@ export class Player {
       if (UPPER.includes(k)) continue; // entra abaixo, só com a parte de cima do corpo
       const a = this.mixer.clipAction(THREE.AnimationClip.parse(data[k]));
       if (!LOOPED.includes(k)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; } // o resto toca uma vez
+      if (data[k].root) a.getClip().root = data[k].root; // curva do quadril (cm, 30 q/s) que o jogo reaplica ao corpo
       a.play();
       this.w[k] = k === 'idle' ? 1 : 0;
       a.setEffectiveWeight(this.w[k]);
@@ -291,17 +300,27 @@ export class Player {
 
   /**
    * Começa a esquiva. Para trás (segurando para trás ou parado): pulo de ~2 m. Para a frente: entra abaixado.
-   * Para os lados: abaixa no lugar. Durante `inv` (fração do clipe) os golpes não pegam.
+   * Para os lados: abaixa saindo ~0,4 m para o lado. Durante `inv` (fração do clipe) os golpes não pegam.
    */
-  startDodge(kind) {
+  startDodge(kind, side = 0) {
     const D = DODGES[kind];
-    if (!D || !this.actions?.[D.clip] || this.busy || this.stun > 0 || this.frozen || !this.alive || this.swimming || !this.onGround) return false;
+    if (!D || !this.actions?.[D.clip] || this.busy || this.dodgeCool > 0 || this.stun > 0 || this.frozen || !this.alive || this.swimming || !this.onGround) return false;
     if (this.stamina < D.cost) { this.tiredT = 0.6; return false; }
     const st = this.startOneShot(D.clip, D.speed);
     if (!st) return false;
     this.stamina -= D.cost; this.staminaT = 0.9;
     this.crouch = false; this.guardW = 0;
-    this.dodge = { ...D, kind, name: D.clip, t: 0, dur: st.dur, fx: Math.sin(this.yaw), fz: Math.cos(this.yaw) };
+    // Curva do quadril (unidades do osso → metros). Esquiva lateral: o clipe abaixa dando um passo de ~0,2 m para
+    // um lado. Para esse lado, escala a curva até `side` m (o passo leva o corpo; pouco deslize). Para o outro, o
+    // passo iria na contramão (espelhar = pés patinando 4 cm/quadro): troca o x da curva por um deslocamento
+    // suave e menor (60%), espalhado no clipe todo, que fica abaixo de ~2 cm/quadro.
+    const root = Player._asset?.data?.[D.clip]?.root, s = this.model.scale.x;
+    let sx = s, ease = 0;
+    if (root && D.side && side && root.x.at(-1)) {
+      if (Math.sign(root.x.at(-1)) === side) sx = (side * D.side) / root.x.at(-1);
+      else { sx = 0; ease = side * D.side * 0.6; }
+    }
+    this.dodge = { ...D, kind, name: D.clip, t: 0, dur: st.dur, root, sx, sz: s, ease, yaw: this.yaw };
     this.forceSnap = 0.1;
     this.audio?.whoosh?.(0.7);
     return true;
@@ -672,12 +691,15 @@ export class Player {
     const dg = this.dodge;
     if (dg) {
       dg.t += dt;
-      const f = dg.t / dg.dur, m = dg.move;
-      if (f >= m.from && f <= m.to) { // deslocamento da esquiva (o clipe não traz o andar: o jogo move o corpo)
-        const v = m.dist / ((m.to - m.from) * dg.dur);
-        this.knock.x = dg.fx * m.dir * v; this.knock.z = dg.fz * m.dir * v;
+      if (dg.root) { // o clipe não traz o andar: velocidade = derivada da curva do quadril, no próximo quadro
+        const at = (arr, ct) => { const i = Math.min(Math.max(ct * dg.root.fps, 0), arr.length - 1), i0 = Math.floor(i), i1 = Math.min(i0 + 1, arr.length - 1); return arr[i0] + (arr[i1] - arr[i0]) * (i - i0); };
+        const c0 = dg.t * dg.speed, c1 = Math.min(dg.t + dt, dg.dur) * dg.speed;
+        const sm = (ct) => { const u = Math.min(ct / (dg.dur * dg.speed), 1); return u * u * (3 - 2 * u); };
+        const lx = ((at(dg.root.x, c1) - at(dg.root.x, c0)) * dg.sx + (sm(c1) - sm(c0)) * dg.ease) / dt, lz = (at(dg.root.z, c1) - at(dg.root.z, c0)) * dg.sz / dt;
+        const c = Math.cos(dg.yaw), sn = Math.sin(dg.yaw);
+        this.knock.x = lx * c + lz * sn; this.knock.z = -lx * sn + lz * c;
       }
-      if (dg.t >= dg.dur) this.dodge = null;
+      if (dg.t >= dg.dur) { this.dodge = null; this.knock.set(0, 0, 0); this.dodgeCool = DODGE_COOL; }
     }
     const a = this.attack;
     if (a) {
@@ -738,6 +760,32 @@ export class Player {
     if (this.guardBreak > 0) this.guardBreak -= dt;
     const r = this.react;
     if (r) { r.t += dt; if (r.t >= r.dur) this.react = null; }
+    this.stepRootMotion(dt);
+  }
+
+  /** Começa a reaplicar ao corpo o deslocamento do quadril de um clipe (cambalear/cair sem os pés deslizarem). */
+  startRootMotion(name, speed, yaw) {
+    const root = this.actions?.[name]?.getClip().root;
+    this.rootMo = root ? { name, root, speed, yaw, t: 0, px: 0, pz: 0 } : null;
+  }
+
+  stepRootMotion(dt) {
+    const m = this.rootMo;
+    if (!m) return;
+    if ((this.react?.name ?? (this.dying ? this.dyingClip : null)) !== m.name) { this.rootMo = null; return; } // reação cortada
+    m.t += dt;
+    const R = m.root, n = R.length / 2 - 1, f = Math.min(n, m.t * m.speed * 30), i = Math.min(n - 1, f | 0), u = f - i;
+    const x = R[i * 2] + (R[i * 2 + 2] - R[i * 2]) * u, z = R[i * 2 + 1] + (R[i * 2 + 3] - R[i * 2 + 1]) * u;
+    const s = (this._cmScale ??= this.bones?.Hips?.parent?.getWorldScale(new THREE.Vector3()).y ?? 0.01);
+    const lx = (x - m.px) * s, lz = (z - m.pz) * s; m.px = x; m.pz = z;
+    const c = Math.cos(this.yaw), sn = Math.sin(this.yaw); // segue o corpo (que pode estar girando)
+    const ox = this.pos.x, oz = this.pos.z;
+    this.pos.x += lx * c + lz * sn; this.pos.z += -lx * sn + lz * c;
+    if (this.groundAt(this.pos.x, this.pos.z) - this.pos.y > 0.75) { this.pos.x = ox; this.pos.z = oz; } // degrau alto: para
+    this.collisions.resolve(this.pos, PLAYER.radius);
+    const lim = ARENA.radius - PLAYER.radius, d = Math.hypot(this.pos.x, this.pos.z); // campo de força
+    if (d > lim) { this.pos.x *= lim / d; this.pos.z *= lim / d; }
+    if (f >= n) this.rootMo = null;
   }
 
   /** Levou um golpe: bloqueio, dano, empurrão, reação coerente com o golpe, e queda em combo/golpe forte. */
@@ -768,8 +816,15 @@ export class Player {
     if (this.attack) this.attackCool = 0.35; // golpe cortado por uma pancada: espera curta
     this.attack = null;
     this.guardW = 0;
-    this.turnTo = Math.atan2(dx, dz); // as reações do Mixamo são de quem apanha de frente: gira aos poucos
-    this.knock.x -= (dx / d) * (3 * strength + push); this.knock.z -= (dz / d) * (3 * strength + push);
+    // Golpe pesado vindo do lado: cambaleia para longe de quem bateu (Hit On Side, com o deslocamento do clipe).
+    const lat = (Math.cos(this.yaw) * dx - Math.sin(this.yaw) * dz) / d;
+    const side = heavy && Math.abs(lat) > 0.55 && this.actions?.sideHit && this.lastReact !== 'sideHit';
+    if (side) this.turnTo = Math.atan2(-dx, -dz); // o clipe cambaleia para a frente: vira (rápido, sem estalo) de costas para o golpe
+    else {
+      this.turnTo = Math.atan2(dx, dz); // as reações do Mixamo são de quem apanha de frente: gira aos poucos
+      // empurrão menor que antes (3×): o clipe já mostra o tranco e os pés deslizavam ~1 m
+      const k = 2 * strength + push; this.knock.x -= (dx / d) * k; this.knock.z -= (dz / d) * k;
+    }
     // Combo ou golpe forte com pouca vida: cai (fica no chão um instante) em vez de só reagir.
     const now = performance.now() / 1000;
     this.hitLog = (this.hitLog ?? []).filter((t) => now - t < 2.6); this.hitLog.push(now);
@@ -780,16 +835,21 @@ export class Player {
       return;
     }
     // Reação: sorteia entre as que combinam com o golpe e a altura (sem repetir a última).
-    const pool = (REACTS[weapon] ?? REACTS.punch)[head ? 'head' : 'body'];
+    // Golpe pesado: reação forte (cabeça → bigHead, corpo → ribHit) na maior parte das vezes.
+    const heavyR = side ? 'sideHit' : heavy && Math.random() < 0.7 ? HEAVY_REACT[head ? 'head' : 'body'] : null;
+    // (sideHit cambaleia ~3,7 m: só quando o golpe pesado vem mesmo do lado)
+    const pool = heavyR && this.actions?.[heavyR] ? [heavyR] : (REACTS[weapon] ?? REACTS.punch)[head ? 'head' : 'body'].filter((n) => n !== 'sideHit');
     const opts = pool.filter((n) => this.actions?.[n] && n !== this.lastReact);
     const list = opts.length ? opts : pool.filter((n) => this.actions?.[n]);
     const name = list[Math.floor(Math.random() * list.length)] ?? 'hitBody';
     this.lastReact = name;
-    this.react = this.startOneShot(name, 1.1) ?? null;
+    const sp = REACT_SPEED[name] ?? 1.1;
+    this.react = this.startOneShot(name, sp) ?? null;
+    if (this.react) { this.forceSnap = 0.06; this.startRootMotion(name, sp, this.yaw); } // impacto já no 1º quadro: troca rápida de pose
   }
 
   spawn(x, z, yaw = this.yaw) {
-    this.dying = false; this.dyingClip = null; this.dodge = null; this.dodgeWant = 0;
+    this.dying = false; this.dyingClip = null; this.rootMo = null; this.dodge = null; this.dodgeWant = 0;
     this.pos.set(x, this.terrain.heightAt(x, z) + 0.27, z);
     this.yaw = yaw;
     this.vel.set(0, 0, 0);
@@ -859,11 +919,13 @@ export class Player {
     const depth = WORLD.waterLevel - ground;
     this.swimming = depth > 0.9 && this.pos.y <= WORLD.waterLevel + 0.1;
 
+    if (this.dodgeCool > 0) this.dodgeCool -= dt;
     if (input.dodge) { this.dodgeWant = 0.25; input = { ...input, dodge: false }; }
     if (this.dodgeWant > 0) {
       this.dodgeWant -= dt;
       const fwd = moving ? wantX * Math.sin(this.yaw) + wantZ * Math.cos(this.yaw) : -1;
-      if (this.startDodge(!moving || fwd < -0.3 ? 'back' : fwd > 0.5 ? 'in' : 'duck')) this.dodgeWant = 0;
+      const lat = moving ? wantX * Math.cos(this.yaw) - wantZ * Math.sin(this.yaw) : 0; // + = eixo x local do modelo
+      if (this.startDodge(!moving || fwd < -0.3 ? 'back' : fwd > 0.5 ? 'in' : 'duck', Math.sign(lat))) this.dodgeWant = 0;
     }
     const wantsSprint = input.sprint && this.guardW < 0.3 && moving && this.stamina > 3 && !this.swimming;
     if (wantsSprint) { this.stamina = Math.max(0, this.stamina - 13 * dt); this.staminaT = 0.8; }
@@ -1010,8 +1072,11 @@ export class Player {
       } else if (cause === 'combat' && attacker && this.lieSign < 0 && !this.fin && this.actions?.fallFlat && !this.swimming) {
         // golpe mortal pelas costas: cai de cara no chão (Mixamo Fall Flat), para a frente, longe de quem bateu
         this.dying = true; this.react = null; this.dodge = null; this.turnTo = null;
-        const a = this.actions.fallFlat; a.reset(); a.timeScale = 1.1; a.play();
-        this.forceSnap = 0.12; this.dyingClip = 'fallFlat';
+        // velocidade 1: queda pesada; o corpo vai para a frente com o quadril do clipe (~3 m) e fica no chão (clamp)
+        if (attacker) this.yaw = Math.atan2(this.pos.x - attacker.pos.x, this.pos.z - attacker.pos.z);
+        const a = this.actions.fallFlat; a.reset(); a.timeScale = 1; a.play();
+        this.forceSnap = 0.08; this.dyingClip = 'fallFlat'; this.knock.set(0, 0, 0);
+        this.startRootMotion('fallFlat', 1, this.yaw);
       }
       const w = this.dropWeapon?.();
       this.audio?.cannon?.(); // tiro de canhão: um tributo morreu
