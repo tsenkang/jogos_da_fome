@@ -14,7 +14,8 @@ export const WEAPONS = {
   trident: { file: 'trident', label: 'TRIDENTE', length: 1.95, headSign: -1, grip: 0.38, strike: [0.85, 1.22] },
   // Feitas em código (sem arquivo): espadão de duas mãos e espada com escudo redondo.
   gsword: { build: () => buildSword({ blade: 1.2, width: 0.075, grip: 0.3, guard: 0.34 }), label: 'ESPADÃO', strike: [0.35, 1.3] },
-  sword: { build: () => buildSword({ blade: 0.72, width: 0.055, grip: 0.12, guard: 0.2 }), label: 'ESPADA E ESCUDO', strike: [0.25, 0.85], shield: true },
+  // Espada: "(FREE) Turkish fantasy sword" (Joan LP, CC-BY 4.0). Escudo: "Apollo's shield" (rubenve, CC-BY 4.0).
+  sword: { file: 'sword', label: 'ESPADA E ESCUDO', length: 0.98, headSign: +1, grip: 0.1, strike: [0.25, 0.8], shield: true },
 };
 
 const steel = () => new THREE.MeshStandardMaterial({ color: 0xc9ced6, metalness: 0.7, roughness: 0.32 });
@@ -57,6 +58,20 @@ export function buildShield() {
 export async function loadWeaponModels() {
   const loader = new GLTFLoader();
   const out = {};
+  const shieldJob = loader.parseAsync(await fetchBinary(`${base}shield.glb`), base).then((gltf) => {
+    // Escudo: frente (lado abaulado) para +Z, costas na origem (onde fica o braço), 0,64 m de diâmetro.
+    let mesh = null;
+    gltf.scene.traverse((o) => { if (o.isMesh && !mesh) mesh = o; });
+    const g = mesh.geometry.clone();
+    g.computeBoundingBox();
+    const b = g.boundingBox, k = 0.64 / Math.max(b.max.x - b.min.x, b.max.y - b.min.y);
+    g.translate(-(b.min.x + b.max.x) / 2, -(b.min.y + b.max.y) / 2, -b.min.z);
+    g.scale(k, k, k);
+    g.translate(0, 0, 0.03);
+    const m = new THREE.Mesh(g, mesh.material);
+    m.castShadow = true;
+    out.shield = { object: m };
+  }).catch((e) => console.warn('Escudo indisponível', e));
   await Promise.all(Object.entries(WEAPONS).map(async ([type, w]) => {
     if (w.build) { out[type] = { object: w.build() }; return; }
     try {
@@ -77,6 +92,7 @@ export async function loadWeaponModels() {
       out[type] = { geometry: g, material: m };
     } catch (e) { console.warn(`Arma ${type} indisponível`, e); }
   }));
+  await shieldJob;
   return out;
 }
 

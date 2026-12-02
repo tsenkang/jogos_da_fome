@@ -317,7 +317,7 @@ export class Player {
     if (WEAPONS[type].shield && this.bones.LeftForeArm) { // escudo preso no antebraço esquerdo
       const sh = new THREE.Group(), lws = this.bones.LeftForeArm.getWorldScale(new THREE.Vector3()).x || ws;
       sh.scale.setScalar(1 / lws);
-      sh.add(buildShield());
+      sh.add(models?.shield?.object ? models.shield.object.clone() : buildShield());
       sh.quaternion.setFromEuler(new THREE.Euler(SHIELD.rx, SHIELD.ry, SHIELD.rz));
       sh.position.set(SHIELD.x / lws, SHIELD.y / lws, SHIELD.z / lws);
       this.bones.LeftForeArm.add(sh);

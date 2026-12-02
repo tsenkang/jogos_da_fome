@@ -15,3 +15,8 @@ Controles: clique na tela · WASD anda · Shift corre · Espaço pula · mouse g
 - **Cornucópia** no meio da ilha, com suprimentos e 24 plataformas de tributos em círculo + contagem regressiva (`src/world/Cornucopia.js`).
 - **Personagem**: Y Bot (`public/assets/models/Y_Bot.fbx`), animado por código (o FBX não traz animações).
 - Árvores `.glb` do pacote do mapa (acácia e carvalho) e foto do chão.
+
+## Créditos dos modelos
+- Espada: "(FREE) Turkish fantasy sword", de Joan LP — https://sketchfab.com/3d-models/free-turkish-fantasy-sword-8335d562e589403baa404fa4f24a7203 — licença CC-BY 4.0 (texturas reduzidas para o jogo).
+- Escudo: "Apollo's shield", de rubenve — https://sketchfab.com/3d-models/apollos-shield-114a2f315e734ba1b7f3c3b75fcb34fa — licença CC-BY 4.0 (texturas reduzidas para o jogo).
+- Animações: Mixamo (Adobe).
