@@ -22,6 +22,9 @@ const baseHips = B.Hips.position.clone();
 mx.stopAllAction(); mx.uncacheRoot(bot);
 const wq = (o) => o.getWorldQuaternion(new THREE.Quaternion());
 const wp = (o) => o.getWorldPosition(new THREE.Vector3());
+const base0 = {}; for (const k in B) base0[B[k].name] = B[k].quaternion.clone(); // pose de repouso (T): os dedos partem dela
+const CURL_AXIS = V(...(process.env.CURL_AXIS ?? '1,0,0').split(',').map(Number)), CURL_SIGN = +(process.env.CURL_SIGN ?? 1);
+const THUMB_AXIS = V(...(process.env.THUMB_AXIS ?? '0,0,1').split(',').map(Number)), THUMB_SIGN = +(process.env.THUMB_SIGN ?? 1);
 const reset = () => { for (const k in B) B[k].quaternion.copy(base[k]); B.Hips.position.copy(baseHips); bot.updateMatrixWorld(true); };
 reset();
 const baseFoot = { L: wp(B.LeftFoot), R: wp(B.RightFoot) }, baseFootQ = { L: wq(B.LeftFoot), R: wq(B.RightFoot) };
@@ -82,6 +85,16 @@ function pose(p) {
   const wristL = L.clone().sub(V(0, 8.5, 2.5).applyQuaternion(qL));
   ik(B.LeftArm, B.LeftForeArm, B.LeftHand, wristL, wp(B.LeftArm).add(V(30, -45, -10)));
   setWQ(B.LeftHand, qL);
+  // dedos fechados em volta do cabo (os clipes do Mixamo não trazem a pegada de lança)
+  for (const side of ['Right', 'Left']) for (const f of ['Index', 'Middle', 'Ring', 'Pinky']) for (const j of [1, 2, 3]) {
+    const bn = B[`${side}Hand${f}${j}`]; if (!bn) continue;
+    bn.quaternion.copy(base0[bn.name]).multiply(new THREE.Quaternion().setFromAxisAngle(CURL_AXIS, CURL_SIGN * (j === 1 ? 1.25 : 1.35) * (p.open ? 1 - p.open : 1)));
+  }
+  for (const side of ['Right', 'Left']) for (const j of [1, 2, 3]) {
+    const bn = B[`${side}HandThumb${j}`]; if (!bn) continue;
+    bn.quaternion.copy(base0[bn.name]).multiply(new THREE.Quaternion().setFromAxisAngle(THUMB_AXIS, THUMB_SIGN * (j === 1 ? 0.35 : 0.6)));
+  }
+  bot.updateMatrixWorld(true);
 }
 
 // --- golpes (tempos em s) ---
@@ -146,5 +159,13 @@ for (const [name, keys] of Object.entries(MOVES)) {
   A[name] = j;
   pose(at(keys, keys[Math.floor(keys.length / 2)].t));
   console.log(name, dur + 's', 'mão dir.', wp(B.RightHand).multiplyScalar(0.01).toArray().map((x) => x.toFixed(2)).join(','), 'pé esq.', wp(B.LeftFoot).multiplyScalar(0.01).toArray().map((x) => x.toFixed(2)).join(','));
+}
+if (process.env.MEASURE) { // distância das pontas dos dedos ao cabo (para conferir a pegada)
+  const p = { ...GUARD }; pose(p);
+  const d = dirOf(p.sYaw, p.sPitch), G = V(...p.G).multiplyScalar(cm);
+  const toLine = (x) => { const v = x.clone().sub(G); return v.sub(d.clone().multiplyScalar(v.dot(d))).length(); };
+  const r = (side) => ['Index3', 'Middle3', 'Ring3', 'Thumb3'].map((f) => toLine(wp(B[`${side}Hand${f}`])).toFixed(1)).join('/');
+  console.log('MEDIDA cm  dir', r('Right'), ' esq', r('Left'), ' palma dir', toLine(wp(B.RightHand)).toFixed(1), 'esq', toLine(wp(B.LeftHand)).toFixed(1));
+  process.exit(0);
 }
 fs.writeFileSync(OUT, JSON.stringify(A));
