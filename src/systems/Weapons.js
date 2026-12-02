@@ -12,13 +12,53 @@ const base = `${import.meta.env?.BASE_URL ?? '/'}assets/especies/`;
 export const WEAPONS = {
   axe: { file: 'axe', label: 'MACHADO DOURADO', length: 0.95, headSign: +1, grip: 0.28, strike: [0.3, 0.68] },
   trident: { file: 'trident', label: 'TRIDENTE', length: 1.95, headSign: -1, grip: 0.38, strike: [0.85, 1.22] },
+  // Feitas em código (sem arquivo): espadão de duas mãos e espada com escudo redondo.
+  gsword: { build: () => buildSword({ blade: 1.2, width: 0.075, grip: 0.3, guard: 0.34 }), label: 'ESPADÃO', strike: [0.35, 1.3] },
+  sword: { build: () => buildSword({ blade: 0.72, width: 0.055, grip: 0.12, guard: 0.2 }), label: 'ESPADA E ESCUDO', strike: [0.25, 0.85], shield: true },
 };
+
+const steel = () => new THREE.MeshStandardMaterial({ color: 0xc9ced6, metalness: 0.7, roughness: 0.32 });
+const leather = () => new THREE.MeshStandardMaterial({ color: 0x4a2f1c, metalness: 0, roughness: 0.85 });
+const brass = () => new THREE.MeshStandardMaterial({ color: 0xb08a3e, metalness: 0.65, roughness: 0.4 });
+
+/** Espada: lâmina para +Y a partir da guarda, cabo para baixo; a mão fica na origem. */
+function buildSword({ blade, width, grip, guard }) {
+  const g = new THREE.Group();
+  const add = (geo, mat, y) => { const m = new THREE.Mesh(geo, mat); m.position.y = y; m.castShadow = true; g.add(m); return m; };
+  const st = steel();
+  add(new THREE.BoxGeometry(width, blade, 0.012), st, 0.06 + blade / 2);
+  const tip = add(new THREE.ConeGeometry(width * 0.72, width * 1.6, 4), st, 0.06 + blade + width * 0.8);
+  tip.rotation.y = Math.PI / 4; tip.scale.z = 0.17;
+  add(new THREE.BoxGeometry(0.012, blade * 0.85, 0.016), st, 0.06 + blade * 0.45); // nervura do meio
+  add(new THREE.BoxGeometry(guard, 0.035, 0.05), brass(), 0.045);
+  add(new THREE.CylinderGeometry(0.017, 0.019, grip + 0.08, 10), leather(), 0.03 - (grip + 0.08) / 2);
+  add(new THREE.SphereGeometry(0.03, 12, 8), brass(), -grip - 0.06);
+  return g;
+}
+
+/** Escudo redondo de madeira com aro e bossa de metal; a frente olha para +Z, a alça na origem. */
+export function buildShield() {
+  const g = new THREE.Group();
+  const wood = new THREE.MeshStandardMaterial({ color: 0x7a5230, roughness: 0.8 });
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.035, 32), wood);
+  disc.rotation.x = Math.PI / 2; disc.position.z = 0.06; g.add(disc);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.018, 8, 40), steel()); rim.position.z = 0.06; g.add(rim);
+  const boss = new THREE.Mesh(new THREE.SphereGeometry(0.075, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), steel());
+  boss.rotation.x = Math.PI / 2; boss.position.z = 0.078; g.add(boss);
+  for (const a of [0, 1, 2, 3]) { // faixas de metal
+    const band = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.6, 0.006), brass());
+    band.rotation.z = a * Math.PI / 4; band.position.z = 0.08; g.add(band);
+  }
+  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  return g;
+}
 
 /** Carrega os modelos: devolve { tipo: { geometry, material } } com a mão em (0,0,0) e a cabeça em +Y. */
 export async function loadWeaponModels() {
   const loader = new GLTFLoader();
   const out = {};
   await Promise.all(Object.entries(WEAPONS).map(async ([type, w]) => {
+    if (w.build) { out[type] = { object: w.build() }; return; }
     try {
       const gltf = await loader.parseAsync(await fetchBinary(`${base}${w.file}.glb`), base);
       let mesh = null;
@@ -44,7 +84,7 @@ export async function loadWeaponModels() {
 export function makeWeaponMesh(models, type) {
   const m = models?.[type];
   if (!m) return null;
-  const mesh = new THREE.Mesh(m.geometry, m.material);
+  const mesh = m.object ? m.object.clone() : new THREE.Mesh(m.geometry, m.material);
   mesh.castShadow = true;
   const g = new THREE.Group();
   g.add(mesh);

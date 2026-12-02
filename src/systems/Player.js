@@ -4,7 +4,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { fetchBinary } from '../world/binary.js';
 import { PLAYER, WORLD } from '../config/worldConfig.js';
 import { ARENA } from '../config/arena.js';
-import { WEAPONS, makeWeaponMesh } from './Weapons.js';
+import { WEAPONS, makeWeaponMesh, buildShield } from './Weapons.js';
 
 const tmpQ = new THREE.Quaternion(), tmpQ2 = new THREE.Quaternion(), tmpQ3 = new THREE.Quaternion(), AX = new THREE.Vector3(1, 0, 0), AZ = new THREE.Vector3(0, 0, 1);
 const clamp = THREE.MathUtils.clamp;
@@ -26,6 +26,16 @@ export const ATTACKS = {
   axe: { variants: ['axeH', 'axeD', 'axeB'] },
   axeH: { clip: 'axHoriz', weapon: 'axe', cost: 20, dmg: 24, windows: [[0.44, 0.62]], close: 1.15, reach: 2.1, speed: 1.35, cooldown: 0.55, strength: 1.6, push: 3, hitR: 0.12 },
   axeD: { clip: 'axDown', weapon: 'axe', cost: 24, dmg: 30, windows: [[0.37, 0.58]], close: 1.1, reach: 2.0, speed: 1.3, cooldown: 0.65, strength: 1.9, push: 2, hitR: 0.12 },
+  // Espadão (Great Sword Pack): pesado e lento, alcance maior.
+  gsword: { variants: ['gsA', 'gsB', 'gsC'] },
+  gsA: { clip: 'gsSlash', weapon: 'gsword', cost: 24, dmg: 28, windows: [[0.21, 0.74]], close: 1.3, reach: 2.4, speed: 1.15, cooldown: 0.6, strength: 1.8, push: 3, hitR: 0.1 },
+  gsB: { clip: 'gsSlash3', weapon: 'gsword', cost: 26, dmg: 32, windows: [[0.39, 0.76]], close: 1.3, reach: 2.4, speed: 1.3, cooldown: 0.7, strength: 2.0, push: 3, hitR: 0.1 },
+  gsC: { clip: 'gsAttack', weapon: 'gsword', cost: 28, dmg: 30, windows: [[0.5, 0.82]], close: 1.3, reach: 2.4, speed: 1.0, cooldown: 0.6, strength: 1.7, push: 2.5, hitR: 0.1 },
+  // Espada e escudo (Sword and Shield Pack): golpes rápidos, dano menor.
+  sword: { variants: ['swA', 'swB', 'swC'] },
+  swA: { clip: 'swSlash', weapon: 'sword', cost: 14, dmg: 17, windows: [[0.42, 0.67]], close: 1.0, reach: 1.9, speed: 1.25, cooldown: 0.4, strength: 1.3, push: 1.5, hitR: 0.09 },
+  swB: { clip: 'swSlash3', weapon: 'sword', cost: 15, dmg: 19, windows: [[0.5, 0.73]], close: 1.0, reach: 1.9, speed: 1.35, cooldown: 0.45, strength: 1.4, push: 1.5, hitR: 0.09 },
+  swC: { clip: 'swAttack', weapon: 'sword', cost: 14, dmg: 16, windows: [[0.33, 0.7]], close: 1.0, reach: 1.9, speed: 1.1, cooldown: 0.4, strength: 1.2, push: 1.2, hitR: 0.09 },
   axeB: { clip: 'axBackhand', weapon: 'axe', cost: 20, dmg: 22, windows: [[0.42, 0.68]], close: 1.15, reach: 2.1, speed: 1.45, cooldown: 0.55, strength: 1.5, push: 3, hitR: 0.12 },
   // Só o tridente usa o clipe Double Dagger Stab (duas estocadas): uma janela de acerto para cada.
   trident: { clip: 'daggerStab', weapon: 'trident', cost: 18, dmg: 12, windows: [[0.33, 0.5], [0.79, 0.96]], close: 1.7, reach: 2.7, speed: 1.2, cooldown: 0.9, strength: 1.2, push: 0.6, hitR: 0.09 },
@@ -58,6 +68,12 @@ const REACTS = {
   axeH: { head: ['reactRight', 'hitHead'], body: ['reactRight', 'reactGut'] },
   axeD: { head: ['hitHead', 'reactGut'], body: ['reactGut'] },
   axeB: { head: ['reactLeft', 'hitFace'], body: ['reactLeft', 'reactGut'] },
+  gsA: { head: ['reactRight', 'hitHead'], body: ['reactRight', 'reactGut'] },
+  gsB: { head: ['hitHead', 'reactLeft'], body: ['reactGut', 'reactLeft'] },
+  gsC: { head: ['hitHead', 'reactGut'], body: ['reactGut'] },
+  swA: { head: ['hitFace', 'hitHead'], body: ['hitBody', 'takePunch'] },
+  swB: { head: ['hitFace', 'reactRight'], body: ['hitBody', 'reactRight'] },
+  swC: { head: ['hitHead'], body: ['hitBody', 'reactGut'] },
   trident: { head: ['hitFace'], body: ['hitBody', 'takePunch'] },
   uppercut: { head: ['hitUppercut'], body: ['hitBody'] },
   kick: { head: ['hitBody'], body: ['hitBody', 'takePunch'] },
@@ -65,11 +81,23 @@ const REACTS = {
   elbow: { head: ['hitHead', 'hitFace'], body: ['hitBody'] },
 };
 /** Pegada no referencial da mão (clipes de arma do Mixamo): giro em volta do cabo e posição na palma (m). */
-const GRIP = { axe: { spin: 0, y: 0.085, z: 0.025 } };
+/** Escudo no antebraço esquerdo (referencial do osso, m e rad): costas do antebraço, perto do punho. */
+const SHIELD = { x: 0, y: 0.17, z: -0.07, rx: 0, ry: 0, rz: 0 };
+const GRIP = { axe: { spin: 0, y: 0.085, z: 0.025 }, gsword: { spin: 0, y: 0.085, z: 0.025 }, sword: { spin: 0, y: 0.085, z: 0.025 } };
+/**
+ * Postura de cada arma (clipes do Mixamo): parado, andar nas 4 direções, correr, bloqueio, agachado.
+ * `v` = velocidade (m/s) em que cada clipe de andar/correr foi gravado (para os pés não deslizarem).
+ */
+const STYLES = {
+  axe: { idle: 'axIdle', walk: 'axWalk', walkB: 'axWalkB', walkL: 'axWalkL', walkR: 'axWalkR', run: 'axRun', runB: 'axRunB', block: 'axBlock', blockHit: 'axBlockHit', crouch: 'axCrouchIdle', v: { walk: 1.05, walkB: 0.95, walkL: 0.97, walkR: 1.09, run: 2.54, runB: 1.95 } },
+  gsword: { idle: 'gsIdle', walk: 'gsWalk', walkB: 'gsWalkB', walkL: 'gsWalkL', walkR: 'gsWalkR', run: 'gsRun', runB: 'gsRunB', block: 'gsBlock', crouch: 'gsCrouchIdle', v: { walk: 1.11, walkB: 1.03, walkL: 1.18, walkR: 1.27, run: 4.37, runB: 2.64 } },
+  sword: { idle: 'swIdle', walk: 'swWalk', walkB: 'swWalkB', walkL: 'swWalkL', walkR: 'swWalkR', run: 'swRun', runB: 'swRunB', block: 'swBlock', blockHit: 'swBlockHit', crouch: 'swCrouchIdle', v: { walk: 1.5, walkB: 1.14, walkL: 1.09, walkR: 1.23, run: 4.15, runB: 4.39 } },
+};
+const STYLE_LOOPS = Object.values(STYLES).flatMap((st) => ['idle', 'walk', 'walkB', 'walkL', 'walkR', 'run', 'runB', 'crouch'].map((k) => st[k]));
 /** Clipes em loop (o resto toca uma vez). ax* = com o machado na mão. */
-const LOOPED = ['crouchIdle', 'axCrouchIdle', 'sneakL', 'sneakR', 'idle', 'walk', 'run', 'strafeL', 'strafeR', 'strafeRunL', 'strafeRunR', 'fallIdle', 'axIdle', 'axWalk', 'axWalkB', 'axWalkL', 'axWalkR', 'axRun', 'axRunB'];
+const LOOPED = [...STYLE_LOOPS, 'crouchIdle', 'sneakL', 'sneakR', 'idle', 'walk', 'run', 'strafeL', 'strafeR', 'strafeRunL', 'strafeRunR', 'fallIdle', 'axIdle', 'axWalk', 'axWalkB', 'axWalkL', 'axWalkR', 'axRun', 'axRunB'];
 /** Camadas só da parte de cima do corpo (por cima de andar/parado). */
-const UPPER = ['block', 'axBlock'];
+const UPPER = ['block', ...Object.values(STYLES).map((st) => st.block)];
 const ONESHOTS = ['punch', 'elbow', 'hitBody', 'hitHead', 'hitFace', 'takePunch', 'throwAgg', 'throwVic'];
 /**
  * Finalização "Arremesso de ombro" (dois clipes do Mixamo feitos juntos: agressor e vítima).
@@ -271,12 +299,13 @@ export class Player {
     const holder = new THREE.Group();
     const ws = this.bones.RightHand.getWorldScale(new THREE.Vector3()).x || this.model.scale.x;
     holder.scale.setScalar(1 / ws);
-    if (type === 'axe' && this.actions?.axIdle) {
+    if (STYLES[type] && this.actions?.[STYLES[type].idle]) {
       // Clipes do pacote de machado: a mão já faz a pegada. O cabo atravessa o punho fechado
       // (eixo X da mão: do mindinho para o indicador), com a cabeça do lado do polegar,
       // no meio da palma (um pouco para dentro dos dedos e para fora da palma).
-      holder.quaternion.setFromEuler(new THREE.Euler(GRIP.axe.spin, 0, -Math.PI / 2, 'ZXY'));
-      holder.position.set(0, GRIP.axe.y / ws, GRIP.axe.z / ws);
+      const gp = GRIP[type];
+      holder.quaternion.setFromEuler(new THREE.Euler(gp.spin, 0, -Math.PI / 2, 'ZXY'));
+      holder.position.set(0, gp.y / ws, gp.z / ws);
     } else {
       const qWorld = new THREE.Quaternion().setFromAxisAngle(AX, 0.5);
       holder.quaternion.copy(this.handRestQ).invert().multiply(qWorld);
@@ -285,6 +314,15 @@ export class Player {
     holder.add(mesh);
     this.bones.RightHand.add(holder);
     this.weapon = { type, holder, models, baseQ: holder.quaternion.clone(), basePos: holder.position.clone(), ws, swingW: 0 };
+    if (WEAPONS[type].shield && this.bones.LeftForeArm) { // escudo preso no antebraço esquerdo
+      const sh = new THREE.Group(), lws = this.bones.LeftForeArm.getWorldScale(new THREE.Vector3()).x || ws;
+      sh.scale.setScalar(1 / lws);
+      sh.add(buildShield());
+      sh.quaternion.setFromEuler(new THREE.Euler(SHIELD.rx, SHIELD.ry, SHIELD.rz));
+      sh.position.set(SHIELD.x / lws, SHIELD.y / lws, SHIELD.z / lws);
+      this.bones.LeftForeArm.add(sh);
+      this.weapon.shield = sh;
+    }
     this.hud?.setWeapon?.(WEAPONS[type].label);
     return true;
   }
@@ -294,6 +332,7 @@ export class Player {
     const w = this.weapon;
     if (!w) return null;
     w.holder.parent?.remove(w.holder);
+    w.shield?.parent?.remove(w.shield);
     this.weapon = null;
     this.hud?.setWeapon?.('');
     return drop ? w.type : null;
@@ -515,7 +554,8 @@ export class Player {
       if (heavy && weapon !== 'kick' && this.alive) { // golpe forte quebra a guarda
         this.guardBreak = 1.6; this.guardW = 0;
         this.turnTo = Math.atan2(dx, dz);
-        this.react = this.startOneShot(this.weapon?.type === 'axe' && this.actions?.axBlockHit ? 'axBlockHit' : 'hitBody', 1.15) ?? null;
+        const bh = STYLES[this.weapon?.type]?.blockHit;
+        this.react = this.startOneShot(bh && this.actions?.[bh] ? bh : 'hitBody', 1.15) ?? null;
       }
       return;
     }
@@ -692,7 +732,7 @@ export class Player {
     }
     // Com o machado e um inimigo perto (sem correr): fica de frente para ele e anda de lado/para trás.
     // Sem arma, o mesmo vale enquanto segura a guarda (Q).
-    const foe = moving && !wantsSprint && ((this.weapon?.type === 'axe' && this.actions?.axWalkL) || (this.guardWant && !this.weapon && this.actions?.strafeL)) ? this.nearestEnemy(4.5) : null;
+    const foe = moving && !wantsSprint && ((STYLES[this.weapon?.type] && this.actions?.[STYLES[this.weapon.type].walkL]) || (this.guardWant && !this.weapon && this.actions?.strafeL)) ? this.nearestEnemy(4.5) : null;
     if (foe) { this.yaw = lerpAngle(this.yaw, Math.atan2(foe.pos.x - this.pos.x, foe.pos.z - this.pos.z), 1 - Math.exp(-10 * dt)); this.turnTo = null; }
     else if (moving && this.crouch) {
       // agachado anda de lado (clipes de esgueirar): o corpo fica a 90° da direção, do lado mais perto do atual
@@ -826,7 +866,7 @@ export class Player {
     const one = this.fin?.name ?? this.attack?.name ?? this.react?.name ?? null;
     this.updateLook(dt, spd, !!one);
     const tgt = {};
-    const axe = this.weapon?.type === 'axe' && !!W.axIdle;
+    const ST = STYLES[this.weapon?.type], armed = !!(ST && W[ST.idle]);
     const inAir = !this.onGround;
     if (inAir && (this.jumpT ?? 9) < 9) this.jumpT = Math.min(8.9, this.jumpT + dt);
     if (one) tgt[one] = 1;
@@ -838,20 +878,20 @@ export class Player {
       const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), vl = Math.hypot(this.vel.x, this.vel.z) || 1;
       const left = (this.vel.x * fz - this.vel.z * fx) / vl;
       tgt.sneakL = m * Math.max(0, left); tgt.sneakR = m * Math.max(0, -left);
-      tgt[axe && W.axCrouchIdle ? 'axCrouchIdle' : 'crouchIdle'] = 1 - m * Math.abs(left);
+      tgt[armed && W[ST.crouch] ? ST.crouch : 'crouchIdle'] = 1 - m * Math.abs(left);
     } else {
       const m = clamp((spd - 0.15) / 0.7, 0, 1); // 0 = parado … 1 = andando
       const r = clamp((spd - PLAYER.walkSpeed * 1.1) / (PLAYER.walkSpeed * PLAYER.sprintMultiplier * 0.85 - PLAYER.walkSpeed * 1.1), 0, 1);
-      if (axe) {
-        // Com o machado: andar em guarda nas 4 direções, pela direção do movimento em relação ao corpo.
+      if (armed) {
+        // Com arma: andar em guarda nas 4 direções, pela direção do movimento em relação ao corpo.
         const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
         const vl = Math.hypot(this.vel.x, this.vel.z) || 1;
         const fwd = (this.vel.x * fx + this.vel.z * fz) / vl, left = (this.vel.x * fz - this.vel.z * fx) / vl;
         const wf = Math.max(0, fwd), wb = Math.max(0, -fwd), wl = Math.max(0, left), wr = Math.max(0, -left), sum = wf + wb + wl + wr || 1;
-        tgt.axWalk = m * (1 - r) * wf / sum; tgt.axRun = m * r * wf / sum;
-        tgt.axWalkB = m * (1 - r) * wb / sum; tgt.axRunB = m * r * wb / sum;
-        tgt.axWalkL = m * wl / sum; tgt.axWalkR = m * wr / sum;
-        tgt.axIdle = 1 - m;
+        tgt[ST.walk] = m * (1 - r) * wf / sum; tgt[ST.run] = m * r * wf / sum;
+        tgt[ST.walkB] = m * (1 - r) * wb / sum; tgt[ST.runB] = (tgt[ST.runB] ?? 0) + m * r * wb / sum;
+        tgt[ST.walkL] = m * wl / sum; tgt[ST.walkR] = m * wr / sum;
+        tgt[ST.idle] = 1 - m;
       } else {
         // Sem arma: de lado (strafe) quando o corpo não olha para onde anda (guarda com inimigo perto).
         const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
@@ -866,8 +906,8 @@ export class Player {
           if (W.axWalkB) tgt.axWalkB = m * wb / sum; // de costas: as pernas do andar para trás (os braços ficam na guarda)
         }
       }
-      const still = axe ? 0 : 1 - m;
-      if (axe) { /* parado com o machado: axIdle (sem olhar em volta) */ }
+      const still = armed ? 0 : 1 - m;
+      if (armed) { /* parado com arma: o parado da arma (sem olhar em volta) */ }
       else if (this.look) {
         const fadeOut = this.look.t > this.look.dur - 0.7;
         tgt[this.look.name] = fadeOut ? 0 : still;
@@ -875,18 +915,17 @@ export class Player {
       } else tgt.idle = still;
     }
     // Guarda: a camada de cima (braços) domina o andar/parado quanto mais erguida estiver a guarda.
-    const blk = axe && W.axBlock ? 'axBlock' : 'block';
+    const blk = armed && W[ST.block] ? ST.block : 'block';
     if (W[blk]) tgt[blk] = one ? 0 : this.guardW * 8;
     const k = 1 - Math.exp(-dt * (one ? 13 : 8));
     for (const n in W) { w[n] += ((tgt[n] ?? 0) - w[n]) * k; W[n].setEffectiveWeight(w[n]); }
     W.walk.timeScale = clamp(spd / WALK_NATURAL, 0.5, 2.2);
     W.run.timeScale = clamp(spd / RUN_NATURAL, 0.6, 1.8);
     for (const [n, v] of [['sneakL', 1.1], ['sneakR', 1.1], ['strafeL', 1.73], ['strafeR', 1.73], ['strafeRunL', 4.5], ['strafeRunR', 4.5]]) if (W[n]) W[n].timeScale = clamp(spd / v, 0.5, 2);
-    if (!axe && W.axWalkB) W.axWalkB.timeScale = clamp(spd / 0.95, 0.5, 2.4);
-    if (axe) { // velocidades em que os clipes do pacote foram gravados (m/s)
-      for (const [n, v] of [['axWalk', 1.05], ['axWalkB', 0.95], ['axWalkL', 0.97], ['axWalkR', 1.09]]) if (W[n]) W[n].timeScale = clamp(spd / v, 0.5, 2.4);
-      if (W.axRun) W.axRun.timeScale = clamp(spd / 2.54, 0.6, 2);
-      if (W.axRunB) W.axRunB.timeScale = clamp(spd / 1.95, 0.6, 2);
+    if (!armed && W.axWalkB) W.axWalkB.timeScale = clamp(spd / 0.95, 0.5, 2.4);
+    if (armed) { // velocidades em que os clipes do pacote foram gravados (m/s)
+      for (const k of ['walk', 'walkB', 'walkL', 'walkR']) if (W[ST[k]]) W[ST[k]].timeScale = clamp(spd / ST.v[k], 0.5, 2.4);
+      for (const k of ['run', 'runB']) if (W[ST[k]]) W[ST[k]].timeScale = clamp(spd / ST.v[k], 0.6, 2);
     }
     this.mixer.update(dt);
   }

@@ -90,10 +90,10 @@ const bs = corn.starts[(corn.starts.indexOf(start) + 3) % corn.starts.length];
 bot.spawn(bs.x, bs.z, bs.yaw);
 bot.p.frozen = true; // o bot também espera o canhão
 player.fighters = bot.p.fighters = [player, bot.p];
-// Armas (machado e tridente) espalhadas pela Cornucópia; quem morre larga a sua.
+// Armas (machado, tridente, espadão, espada e escudo) espalhadas pela Cornucópia; quem morre larga a sua.
 const weaponModels = await loadWeaponModels();
 const pickups = new WeaponPickups(scene, weaponModels, terrain);
-for (const [type, x, z] of [['axe', -3, 11], ['trident', 3.5, 10.5], ['axe', -10, 17], ['trident', 10, 16], ['axe', 14, -6], ['trident', -14, -8]]) pickups.spawn(type, x, z);
+for (const [type, x, z] of [['axe', -3, 11], ['trident', 3.5, 10.5], ['axe', -10, 17], ['trident', 10, 16], ['axe', 14, -6], ['trident', -14, -8], ['gsword', 0, 13], ['sword', -6, 14.5], ['gsword', 16, 4], ['sword', -16, 2]]) pickups.spawn(type, x, z);
 player.pickups = bot.p.pickups = pickups;
 function grab(who) { // pega a arma mais perto (larga a que estiver na mão)
   const it = pickups.nearest(who.pos.x, who.pos.z, 2.3);
