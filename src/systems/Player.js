@@ -548,7 +548,7 @@ export class Player {
     // Bloqueio: guarda erguida e golpe vindo de frente.
     const front = (Math.sin(this.yaw) * dx + Math.cos(this.yaw) * dz) / d > 0.3;
     if (this.guardW > 0.6 && front && this.stun <= 0) {
-      this.hurt(dmg * (heavy ? 0.5 : 0.2), 'combat', attacker);
+      this.hurt(dmg * (heavy ? 0.5 : 0.2), 'combat', attacker, weapon);
       this.knock.x -= (dx / d) * ((heavy ? 3.2 : 1.6) + push * 0.4); this.knock.z -= (dz / d) * ((heavy ? 3.2 : 1.6) + push * 0.4);
       this.combat?.hit({ point, strength, victim: this, attacker, blocked: true });
       if (heavy && weapon !== 'kick' && this.alive) { // golpe forte quebra a guarda
@@ -559,7 +559,7 @@ export class Player {
       }
       return;
     }
-    this.hurt(dmg, 'combat', attacker);
+    this.hurt(dmg, 'combat', attacker, weapon);
     this.combat?.hit({ point, strength, victim: this, attacker, blocked: false, head });
     if (!this.alive || this.stun > 0) return;
     if (this.attack) this.attackCool = 0.35; // golpe cortado por uma pancada: espera curta
@@ -766,7 +766,7 @@ export class Player {
     this.lieDir = 1;
   }
 
-  hurt(n, cause = 'shock', attacker = null) {
+  hurt(n, cause = 'shock', attacker = null, weapon = null) {
     if (n <= 0) return;
     this.health = Math.max(0, this.health - n);
     this.hud.setHealth(this.health / 100);
@@ -782,8 +782,9 @@ export class Player {
         const dx = attacker.pos.x - this.pos.x, dz = attacker.pos.z - this.pos.z;
         this.lieSign = (Math.sin(this.yaw) * dx + Math.cos(this.yaw) * dz) >= 0 ? 1 : -1;
       }
-      // Morte em combate com o clipe de queda: vira de frente para quem matou e cai para trás, para longe dele.
-      if (cause === 'combat' && this.actions?.death && !this.swimming) {
+      // Morte por lança com o clipe de queda: vira de frente para quem matou e cai para trás, para longe dele.
+      // (só para morte por lança: o clipe é de quem leva uma lançada; finalização e outros golpes caem como antes)
+      if (cause === 'combat' && weapon === 'trident' && !this.fin && this.actions?.death && !this.swimming) {
         this.dying = true; this.react = null; this.fin = null;
         if (attacker) this.yaw = Math.atan2(attacker.pos.x - this.pos.x, attacker.pos.z - this.pos.z);
         this.turnTo = null;
