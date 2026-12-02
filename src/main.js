@@ -20,6 +20,10 @@ import { loadTreeModels, loadGrassModels } from './world/TreeModels.js';
 import { Grass } from './world/Grass.js';
 import { buildCornucopia, CORNUCOPIA } from './world/Cornucopia.js';
 import { PHOTO_TEXTURES } from './config/photoAssets.js';
+import { FlatGround, loadArenaMap, GEONOSIS } from './world/ArenaMap.js';
+
+// Mapa: 'arena' (Geonosis Arena, padrão) ou 'ilha' (a ilha gerada com floresta e lago): ?mapa=ilha
+const MAP = new URLSearchParams(location.search).get('mapa') === 'ilha' ? 'ilha' : 'arena';
 
 const hud = new Hud();
 const canvas = document.getElementById('game');
@@ -35,40 +39,51 @@ addEventListener('resize', resize); resize();
 const audio = new AudioFx();
 const env = new Environment(scene, renderer);
 
-hud.setProgress(0.02, 'Gerando o terreno…');
-const generator = new WorldGenerator(null);
-// Chão plano no centro da ilha, para a Cornucópia e o círculo dos tributos.
-const GROUND_Y = 3.6;
-generator.addFlatZone({ x: 0, z: 0, radius: 31, blend: 5, height: GROUND_Y });
-const terrain = new Terrain(generator);
-await terrain.generate((p) => hud.setProgress(0.02 + p * 0.5));
-const loadTex = (url, srgb) => { const t = new THREE.TextureLoader().load(url); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t; };
-const photos = { ground: loadTex(PHOTO_TEXTURES.ground.url, true), groundNormal: loadTex(PHOTO_TEXTURES.groundNormal.url, false) };
-scene.add(terrain.buildMesh({}, [], photos));
-
-const water = new Water({ renderer, terrain }); // oceano FFT do pacote da água
-scene.add(water.mesh);
-// Desempenho: reflexo só do céu (o planar desenha a cena duas vezes) e malha de ondas mais leve.
-water.setReflection?.('sky');
-water.setQuality?.('baixo');
-// "Ambiente" que a água lê (sol e céu), ligado ao meu céu/neblina.
-const waterEnv = {
-  scene, sky: env.sky, sunDir: env.sunDir,
-  state: { sunColor: env.sun.color, skyTop: new THREE.Color(0x3f78c2), skyHorizon: env.fog.color, get sunIntensity() { return env.sun.intensity; } },
-};
-
-hud.setProgress(0.55, 'Plantando a floresta…');
+let terrain, water, vegetation, grass, bridges = null, generator = null, waterEnv = null;
 const collisions = new CollisionWorld(24);
-const bridges = new Bridges(terrain, generator.lake);
-scene.add(bridges.build(collisions));
-const models = await loadTreeModels((p) => hud.setProgress(0.55 + p * 0.25)).catch((e) => { console.warn('Árvores .glb indisponíveis, usando as simples', e); return null; });
-const vegetation = new Vegetation({ terrain, generator, collisions, models, bridges });
-await vegetation.build((p) => hud.setProgress(0.55 + p * 0.3));
-scene.add(vegetation.group);
-const grassModels = await loadGrassModels().catch((e) => { console.warn('Capim indisponível', e); return {}; });
-const grass = new Grass({ terrain, bridges, models: grassModels });
-scene.add(grass.group);
+const noop = { update() {} };
+if (MAP === 'arena') {
+  hud.setProgress(0.05, 'Carregando a arena…');
+  terrain = new FlatGround();
+  scene.add(await loadArenaMap((p) => hud.setProgress(0.05 + p * 0.75)));
+  ARENA.radius = GEONOSIS.radius; // campo de força na borda do chão da arena
+  ARENA.knockbackSpeed = 16; ARENA.knockbackLift = 7; ARENA.humDistance = 10; // arena pequena: arremesso mais curto
+  water = noop; vegetation = noop; grass = noop;
+} else {
+  hud.setProgress(0.02, 'Gerando o terreno…');
+  generator = new WorldGenerator(null);
+  // Chão plano no centro da ilha, para a Cornucópia e o círculo dos tributos.
+  const GROUND_Y = 3.6;
+  generator.addFlatZone({ x: 0, z: 0, radius: 31, blend: 5, height: GROUND_Y });
+  terrain = new Terrain(generator);
+  await terrain.generate((p) => hud.setProgress(0.02 + p * 0.5));
+  const loadTex = (url, srgb) => { const t = new THREE.TextureLoader().load(url); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t; };
+  const photos = { ground: loadTex(PHOTO_TEXTURES.ground.url, true), groundNormal: loadTex(PHOTO_TEXTURES.groundNormal.url, false) };
+  scene.add(terrain.buildMesh({}, [], photos));
 
+  water = new Water({ renderer, terrain }); // oceano FFT do pacote da água
+  scene.add(water.mesh);
+  // Desempenho: reflexo só do céu (o planar desenha a cena duas vezes) e malha de ondas mais leve.
+  water.setReflection?.('sky');
+  water.setQuality?.('baixo');
+  // "Ambiente" que a água lê (sol e céu), ligado ao meu céu/neblina.
+  waterEnv = {
+    scene, sky: env.sky, sunDir: env.sunDir,
+    state: { sunColor: env.sun.color, skyTop: new THREE.Color(0x3f78c2), skyHorizon: env.fog.color, get sunIntensity() { return env.sun.intensity; } },
+  };
+
+  hud.setProgress(0.55, 'Plantando a floresta…');
+  bridges = new Bridges(terrain, generator.lake);
+  scene.add(bridges.build(collisions));
+  const models = await loadTreeModels((p) => hud.setProgress(0.55 + p * 0.25)).catch((e) => { console.warn('Árvores .glb indisponíveis, usando as simples', e); return null; });
+  vegetation = new Vegetation({ terrain, generator, collisions, models, bridges });
+  await vegetation.build((p) => hud.setProgress(0.55 + p * 0.3));
+  scene.add(vegetation.group);
+  const grassModels = await loadGrassModels().catch((e) => { console.warn('Capim indisponível', e); return {}; });
+  grass = new Grass({ terrain, bridges, models: grassModels });
+  scene.add(grass.group);
+
+}
 const corn = buildCornucopia(terrain, collisions, terrain.heightAt(0, 0));
 scene.add(corn.group);
 hud.setProgress(0.88, 'Carregando o personagem…');
@@ -111,6 +126,7 @@ player.combat = bot.p.combat = combat;
 player.bridges = bot.p.bridges = bridges;
 
 hud.buildMinimap(terrain);
+if (MAP === 'arena') { const el = document.getElementById('biome'); if (el) el.textContent = 'Arena'; }
 hud.setProgress(1);
 hud.hideLoading();
 
@@ -213,7 +229,7 @@ function frame() {
   vegetation.update(player.pos);
   grass.update(player.pos, t);
   let bi = 0; for (let i = 1; i < w.length; i++) if (w[i] > w[bi]) bi = i;
-  hud.setBiome(bi);
+  if (MAP === 'ilha') hud.setBiome(bi);
   hud.update(dt);
   hud.drawMinimap(player.pos, player.yaw);
   renderer.render(scene, camera);

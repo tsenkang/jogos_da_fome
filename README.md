@@ -21,3 +21,4 @@ Controles: clique na tela · WASD anda · Shift corre · Espaço pula · mouse g
 - Escudo: "Apollo's shield", de rubenve — https://sketchfab.com/3d-models/apollos-shield-114a2f315e734ba1b7f3c3b75fcb34fa — licença CC-BY 4.0 (texturas reduzidas para o jogo).
 - Animações: Mixamo (Adobe).
 - Animação de morte: movimento de "Jason Voorhees Spear Head Knockdown Animation", de JasonKills — https://sketchfab.com/3d-models/jason-voorhees-spear-head-knockdown-animation-f626840e3fa547358e7a7153d9053a70 — licença CC-BY 4.0 (só o movimento de quem cai, convertido do esqueleto Unreal para o Y Bot com `scripts/retarget-unreal.mjs`; o personagem e a lança do arquivo não são usados).
+- Mapa: "Geonosis Arena", de StrangeUsernames1 — https://sketchfab.com/3d-models/geonosis-arena-797d475ee192467399c0ee6ee15b41ed — licença CC-BY 4.0 (texturas reduzidas). A ilha gerada continua disponível com `?mapa=ilha`.
