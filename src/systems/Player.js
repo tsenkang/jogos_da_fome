@@ -107,14 +107,19 @@ const STYLE_LOOPS = Object.values(STYLES).filter(Boolean).flatMap((st) => ['idle
 const LOOPED = [...STYLE_LOOPS, 'crouchIdle', 'sneakL', 'sneakR', 'idle', 'walk', 'run', 'strafeL', 'strafeR', 'strafeRunL', 'strafeRunR', 'fallIdle', 'axIdle', 'axWalk', 'axWalkB', 'axWalkL', 'axWalkR', 'axRun', 'axRunB'];
 /** Camadas só da parte de cima do corpo (por cima de andar/parado). */
 const UPPER = [...new Set(['block', ...Object.values(STYLES).flatMap((st) => [st.block, st.hold].filter(Boolean))])];
-const ONESHOTS = ['punch', 'elbow', 'hitBody', 'hitHead', 'hitFace', 'takePunch', 'throwAgg', 'throwVic'];
+const ONESHOTS = ['punch', 'elbow', 'hitBody', 'hitHead', 'hitFace', 'takePunch', 'throwAgg', 'throwVic', 'spearAgg', 'spearVic'];
 /**
  * Finalização "Arremesso de ombro" (dois clipes do Mixamo feitos juntos: agressor e vítima).
  * Os dois clipes compartilham o mesmo referencial: o jogo só precisa pôr os dois personagens
  * no mesmo ponto/giro e tocar os dois clipes ao mesmo tempo. `t0` = onde começa (s, no clipe
  * recortado: já é o contato, a vítima a ~1,4 m), `landing` = quando a vítima bate no chão.
  */
-export const FINISHER = { t0: 0.35, landing: 2.2, speed: 1.0, dmg: 40, hp: 40, range: 1.9, hold: 1.1 };
+export const FINISHER = { agg: 'throwAgg', vic: 'throwVic', t0: 0.35, landing: 2.2, speed: 1.0, dmg: 40, hp: 40, range: 1.9, hold: 1.1 };
+/**
+ * Finalização com a lança (só com o tridente na mão): lançada e queda, convertida do esqueleto Unreal
+ * (scripts/retarget-unreal.mjs, agressor e vítima no mesmo referencial). `landing` = a lança acerta.
+ */
+export const FINISHER_SPEAR = { agg: 'spearAgg', vic: 'spearVic', t0: 0, landing: 0.5, speed: 1.0, dmg: 40, hp: 40, range: 1.9, hold: 1.6, weapon: 'trident' };
 /** Parado: de vez em quando olha em volta (nervoso) ou por cima do ombro. */
 const LOOKS = ['look1', 'look2', 'look3', 'look4', 'look5', 'look6'];
 /** Clipes longos demais: a reação termina antes (o personagem já voltou à posição de luta). */
@@ -397,10 +402,14 @@ export class Player {
   }
 
   /** Dá para finalizar? (inimigo à frente, perto, com pouca vida, e nós livres). Devolve o alvo. */
+  /** Qual finalização: com o tridente na mão, a da lança; senão o arremesso de ombro. */
+  get finisherSpec() { return this.weapon?.type === 'trident' && this.actions?.spearAgg ? FINISHER_SPEAR : FINISHER; }
+
   finishTarget() {
-    if (!this.alive || this.busy || this.stun > 0 || this.frozen || !this.onGround || this.swimming || !this.actions?.throwAgg) return null;
-    const t = this.nearestEnemy(FINISHER.range, Math.cos(1.0));
-    if (!t || t.fin || t.stun > 0 || !t.onGround || t.swimming || t.health > FINISHER.hp || !t.actions?.throwVic) return null;
+    const F = this.finisherSpec;
+    if (!this.alive || this.busy || this.stun > 0 || this.frozen || !this.onGround || this.swimming || !this.actions?.[F.agg]) return null;
+    const t = this.nearestEnemy(F.range, Math.cos(1.0));
+    if (!t || t.fin || t.stun > 0 || !t.onGround || t.swimming || t.health > F.hp || !t.actions?.[F.vic]) return null;
     return t;
   }
 
@@ -408,7 +417,7 @@ export class Player {
   tryFinisher() {
     const v = this.finishTarget();
     if (!v) return false;
-    const F = FINISHER, ca = this.actions.throwAgg, cv = v.actions.throwVic;
+    const F = this.finisherSpec, ca = this.actions[F.agg], cv = v.actions[F.vic];
     const s = this.model.scale.x; // cm do FBX → metros
     const A0 = Player.hipsAt(ca.getClip(), F.t0).multiplyScalar(s), V0 = Player.hipsAt(cv.getClip(), F.t0).multiplyScalar(s);
     const ang = (x, z) => Math.atan2(x, z);
@@ -422,10 +431,10 @@ export class Player {
     const mk = (role, who, name, other, offset) => {
       who.attack = null; who.react = null; who.guardW = 0; who.vel.set(0, 0, 0); who.turnTo = null;
       const a = who.actions[name]; a.reset(); a.time = F.t0; a.timeScale = F.speed; a.play();
-      who.fin = { role, name, t: 0, dur, T, theta, off: offset, other, hit: false, y: who.pos.y, s, clip: a.getClip() };
+      who.fin = { role, name, t: 0, dur, T, theta, off: offset, other, hit: false, y: who.pos.y, s, clip: a.getClip(), F };
     };
-    mk('agg', this, 'throwAgg', v, new THREE.Vector3());
-    mk('vic', v, 'throwVic', this, off);
+    mk('agg', this, F.agg, v, new THREE.Vector3());
+    mk('vic', v, F.vic, this, off);
     this.audio?.whoosh?.(1.2);
     return true;
   }
@@ -438,13 +447,14 @@ export class Player {
     const k = Math.exp(-f.t * 9);
     this.root.position.set(f.T.x + f.off.x * k, f.y, f.T.z + f.off.z * k);
     // Vítima: o impacto no chão (dano e efeitos).
-    if (f.role === 'vic' && !f.hit && f.t * FINISHER.speed >= FINISHER.landing - FINISHER.t0) {
+    const F = f.F ?? FINISHER;
+    if (f.role === 'vic' && !f.hit && f.t * F.speed >= F.landing - F.t0) {
       f.hit = true;
       const p = this.pos.clone(); p.y += 0.3;
-      this.hurt(FINISHER.dmg, 'combat', f.other);
+      this.hurt(F.dmg, 'combat', f.other);
       this.combat?.hit({ point: p, strength: 2.2, victim: this, attacker: f.other, blocked: false });
     }
-    const total = f.dur + (f.role === 'vic' && this.alive ? FINISHER.hold : 0);
+    const total = f.dur + (f.role === 'vic' && this.alive ? F.hold : 0);
     if (f.t >= total) this.endFinisher();
     else if (f.t >= f.dur) { // clipe acabou: segura a última pose (o corpo no chão)
       const a = this.actions[f.name]; a.paused = true;
