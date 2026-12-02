@@ -122,8 +122,8 @@ const MOVES = {
   trStab: [
     K(0, 'io', {}),
     K(0.36, 'out', { G: [-0.30, 1.62, -0.12], sYaw: 0.05, sPitch: -0.45, roll: 0.5, yaw: -0.35, bend: -0.12, hipY: 0.02, lh: 0.4 }),
-    K(0.54, 'in', { G: [-0.04, 1.3, 0.62], sYaw: 0.03, sPitch: -0.42, roll: 0.2, yaw: 0.05, bend: 0.38, hipY: -0.17, hipZ: 0.2, step: 0.29, lh: 0.45 }),
-    K(0.66, 'out', { G: [-0.03, 1.25, 0.66], sYaw: 0.03, sPitch: -0.45, roll: 0.2, yaw: 0.06, bend: 0.4, hipY: -0.18, hipZ: 0.2, step: 0.29, lh: 0.45 }),
+    K(0.54, 'in', { G: [-0.18, 1.3, 0.62], sYaw: 0.12, sPitch: -0.36, roll: 0.2, yaw: 0.05, bend: 0.28, hipY: -0.17, hipZ: 0.2, step: 0.29, lh: 0.45 }),
+    K(0.66, 'out', { G: [-0.17, 1.25, 0.66], sYaw: 0.12, sPitch: -0.38, roll: 0.2, yaw: 0.06, bend: 0.3, hipY: -0.18, hipZ: 0.2, step: 0.29, lh: 0.45 }),
     K(1.2, 'io', {}),
   ],
 };
