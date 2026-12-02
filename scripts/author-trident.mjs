@@ -175,6 +175,24 @@ for (const [name, keys] of Object.entries(MOVES)) {
   pose(at(keys, keys[Math.floor(keys.length / 2)].t));
   console.log(name, dur + 's', 'mão dir.', wp(B.RightHand).multiplyScalar(0.01).toArray().map((x) => x.toFixed(2)).join(','), 'pé esq.', wp(B.LeftFoot).multiplyScalar(0.01).toArray().map((x) => x.toFixed(2)).join(','));
 }
+if (process.env.HEADCHECK) { // menor distância entre o cabo da lança e o centro da cabeça em cada clipe (cm)
+  for (const [name, keys] of Object.entries(MOVES)) {
+    let worst = 1e9, at_ = 0;
+    // no arremesso a lança sai da mão em 0.43 da duração: depois disso não há cabo na mão
+    const tEnd = name === 'trThrow' ? keys.at(-1).t * 0.43 : keys.at(-1).t;
+    for (let t = 0; t <= tEnd; t += 1 / 60) {
+      const p = at(keys, t); pose(p);
+      const d = dirOf(p.sYaw, p.sPitch), G = V(...p.G).multiplyScalar(cm);
+      const a = G.clone().addScaledVector(d, -0.74 * cm), b = G.clone().addScaledVector(d, 1.21 * cm);
+      const h = wp(B.Head).add(V(0, 9, 2)); // centro do crânio
+      const ab = b.clone().sub(a), u = Math.max(0, Math.min(1, h.clone().sub(a).dot(ab) / ab.lengthSq()));
+      const dist = a.clone().addScaledVector(ab, u).distanceTo(h);
+      if (dist < worst) { worst = dist; at_ = t; }
+    }
+    console.log('HEAD', name, 'menor distância cabo→centro da cabeça', worst.toFixed(1), 'cm em', at_.toFixed(2), 's');
+  }
+  process.exit(0);
+}
 if (process.env.MEASURE) { // distância das pontas dos dedos ao cabo (para conferir a pegada)
   const p = { ...GUARD }; pose(p);
   const d = dirOf(p.sYaw, p.sPitch), G = V(...p.G).multiplyScalar(cm);
