@@ -15,16 +15,16 @@ const WALK_NATURAL = 1.5, RUN_NATURAL = 4.6;
 export const ATTACKS = {
   // windows: trechos do clipe (0..1) em que o punho/cotovelo está em jogo — o golpe só acerta se a mão
   // (ou o antebraço) realmente encostar no corpo do alvo nesse trecho. bones: o que bate.
-  punch: { cost: 8, dmg: 9, windows: [[0.2, 0.44], [0.52, 0.78]], bones: ['RightHand', 'LeftHand'], close: 0.95, reach: 1.9, speed: 1.35, cooldown: 0.6, strength: 1 },
+  punch: { cost: 8, dmg: 9, windows: [[0.2, 0.44], [0.52, 0.78]], bones: ['RightHand', 'LeftHand'], close: 0.78, reach: 1.9, speed: 1.35, cooldown: 0.6, strength: 1 },
   // Uppercut (clipe Boxing): a mão sobe por baixo do queixo → quem apanha usa "Receive Uppercut To The Face".
-  uppercut: { cost: 14, dmg: 13, windows: [[0.4, 0.62]], bones: ['LeftHand', 'RightHand'], head: true, close: 0.95, reach: 1.8, speed: 1.35, cooldown: 0.85, strength: 1.3 },
+  uppercut: { cost: 14, dmg: 13, windows: [[0.4, 0.62]], bones: ['LeftHand', 'RightHand'], head: true, close: 0.78, reach: 1.8, speed: 1.35, cooldown: 0.85, strength: 1.3 },
   // Chute (Kicking 1): empurra o inimigo para longe (pouco dano, muito empurrão).
-  kick: { cost: 14, dmg: 6, windows: [[0.33, 0.63]], bones: ['LeftFoot', 'LeftLeg'], close: 1.05, reach: 2.0, speed: 1.35, cooldown: 0.9, strength: 1.4, push: 8 },
+  kick: { cost: 14, dmg: 6, windows: [[0.33, 0.63]], bones: ['LeftFoot', 'LeftLeg'], close: 0.9, reach: 2.0, speed: 1.35, cooldown: 0.9, strength: 1.4, push: 8 },
   // Armas (usam os clipes de elbow/punch; o acerto vem de pontos ao longo da própria arma).
-  axe: { clip: 'elbow', weapon: true, cost: 22, dmg: 26, windows: [[0.42, 0.62]], close: 1.25, reach: 2.1, speed: 1.12, cooldown: 1.0, strength: 1.7, push: 3, hitR: 0.22 },
+  axe: { clip: 'elbow', weapon: true, cost: 22, dmg: 26, windows: [[0.42, 0.62]], close: 1.25, reach: 2.1, speed: 1.12, cooldown: 1.0, strength: 1.7, push: 3, hitR: 0.12 },
   // Só o tridente usa o clipe Double Dagger Stab (duas estocadas): uma janela de acerto para cada.
-  trident: { clip: 'daggerStab', weapon: true, cost: 18, dmg: 12, windows: [[0.33, 0.5], [0.79, 0.96]], close: 1.7, reach: 2.7, speed: 1.2, cooldown: 0.9, strength: 1.2, push: 0.6, hitR: 0.16 },
-  elbow: { cost: 12, dmg: 15, windows: [[0.3, 0.6]], bones: ['RightForeArm', 'LeftForeArm', 'RightHand', 'LeftHand'], close: 0.75, reach: 1.6, speed: 1.3, cooldown: 0.9, strength: 1.5 },
+  trident: { clip: 'daggerStab', weapon: true, cost: 18, dmg: 12, windows: [[0.33, 0.5], [0.79, 0.96]], close: 1.7, reach: 2.7, speed: 1.2, cooldown: 0.9, strength: 1.2, push: 0.6, hitR: 0.09 },
+  elbow: { cost: 12, dmg: 15, windows: [[0.3, 0.6]], bones: ['RightForeArm', 'LeftForeArm', 'RightHand', 'LeftHand'], close: 0.62, reach: 1.6, speed: 1.3, cooldown: 0.9, strength: 1.5 },
 };
 /** Reações por golpe e altura do impacto (cabeça / corpo): coerentes com onde o golpe pegou. */
 /**
@@ -383,11 +383,33 @@ export class Player {
     this.root.position.copy(this.pos);
   }
 
-  /** O ponto toca o corpo (uma cápsula do pé à cabeça)? */
-  hitTest(p, r = 0.18) {
-    const x = this.pos.x, z = this.pos.z, y0 = this.pos.y + 0.2, y1 = this.pos.y + 1.65;
-    const y = Math.max(y0, Math.min(y1, p.y));
-    return Math.hypot(p.x - x, p.y - y, p.z - z) <= 0.36 + r;
+  /**
+   * Distância do ponto até a superfície do corpo (negativa = dentro). Corpo justo, por partes:
+   * pernas finas, tronco, cabeça — antes era um cilindro gordo do pé à cabeça e o soco "acertava o ar".
+   */
+  bodyGap(p) {
+    const x = this.pos.x, z = this.pos.z, h = p.y - this.pos.y;
+    const dh = Math.hypot(p.x - x, p.z - z);
+    if (h > 1.47) return Math.hypot(dh, h - 1.6) - 0.13; // cabeça (esfera)
+    if (h < 0.05) return Math.hypot(dh, 0.05 - h) - 0.15;
+    return dh - (h < 0.9 ? 0.16 : 0.23); // pernas / tronco
+  }
+
+  /** O ponto toca o corpo? */
+  hitTest(p, r = 0.1) { return this.bodyGap(p) <= r; }
+
+  /**
+   * O membro passou pelo corpo entre o quadro anterior e este? Testa o caminho todo
+   * (golpe rápido não atravessa sem contar) e devolve o ponto do contato ou null.
+   */
+  sweepHit(prev, cur, r) {
+    const q = this._sq ??= new THREE.Vector3();
+    const n = prev ? 6 : 1;
+    for (let i = 1; i <= n; i++) {
+      if (prev) q.lerpVectors(prev, cur, i / n); else q.copy(cur);
+      if (this.bodyGap(q) <= r) return q.clone();
+    }
+    return null;
   }
 
   /** Avança golpe/reação: o golpe acerta quando a mão/cotovelo encosta no corpo do alvo (ou erra). */
@@ -410,12 +432,21 @@ export class Player {
         this.root.updateMatrixWorld(true);
         // pontos que machucam: a arma (se for ataque de arma) ou os ossos (mão, antebraço, pé)
         const pts = spec.weapon && this.weapon ? this.weaponPoints() : spec.bones.map((bn) => { const bo = this.bones[bn]; return bo ? bo.getWorldPosition(new THREE.Vector3()) : null; }).filter(Boolean);
-        for (const pt of pts) {
+        const prevPts = a.prev?.[wi];
+        a.prev ??= [];
+        a.prev[wi] = pts.map((p) => p.clone());
+        const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
+        for (let k = 0; k < pts.length; k++) {
           for (const t of this.fighters) {
-            if (t === this || !t.alive || t.fin || !t.hitTest(pt, spec.hitR ?? 0.18)) continue;
+            if (t === this || !t.alive || t.fin) continue;
+            // o alvo precisa estar à frente de quem bate (nada de acertar quem está ao lado/atrás)
+            const tx = t.pos.x - this.pos.x, tz = t.pos.z - this.pos.z, td = Math.hypot(tx, tz) || 1;
+            if ((tx * fx + tz * fz) / td < 0.35) continue;
+            const pt = t.sweepHit(prevPts?.[k], pts[k], spec.hitR ?? 0.07);
+            if (!pt) continue;
             a.landed[wi] = true;
             const head = spec.head ?? (pt.y - t.pos.y > 1.4);
-            t.receiveHit(this, spec.dmg * this.dmgMul * (wi > 0 ? 0.85 : 1), { weapon: a.kind, head, point: pt.clone(), strength: spec.strength, push: spec.push ?? 0 });
+            t.receiveHit(this, spec.dmg * this.dmgMul * (wi > 0 ? 0.85 : 1), { weapon: a.kind, head, point: pt, strength: spec.strength, push: spec.push ?? 0 });
             return;
           }
         }
