@@ -1,11 +1,15 @@
 // Extrai as animações dos FBX do Mixamo para um JSON pequeno (public/assets/models/anims.json).
 // Uso: node scripts/extract-anims.mjs walk=walk.fbx run=run.fbx punch=punch.fbx ...
+//      --merge: mantém os clipes que já estão no anims.json e só acrescenta/troca os passados.
 import fs from 'fs';
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 
-const pairs = process.argv.slice(2).map((a) => a.split('='));
-const out = {};
+const args = process.argv.slice(2);
+const merge = args.includes('--merge');
+const pairs = args.filter((a) => a.includes('=')).map((a) => [a.slice(0, a.indexOf('=')), a.slice(a.indexOf('=') + 1)]);
+const OUT = 'public/assets/models/anims.json';
+const out = merge && fs.existsSync(OUT) ? JSON.parse(fs.readFileSync(OUT, 'utf8')) : {};
 for (const [name, file] of pairs) {
   const buf = fs.readFileSync(file);
   const fbx = new FBXLoader().parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), '');
@@ -13,7 +17,7 @@ for (const [name, file] of pairs) {
   // Clipes a dois: só o trecho útil (1,2 s … 5,0 s do original: do contato até a vítima no chão).
   if (/^throw/.test(name)) clip = THREE.AnimationUtils.subclip(clip, name, 36, 150, 30);
   // Só o trecho útil de cada clipe (30 quadros/s): bloqueio parado (sem o tranco do meio), chute e uppercut.
-  const CUT = { block: [54, 99], kick: [15, 60], uppercut: [0, 42], daggerStab: [9, 81] };
+  const CUT = { block: [54, 99], kick: [15, 60], uppercut: [0, 42], daggerStab: [9, 81], axHoriz: [0, 50], axDown: [0, 46], axBackhand: [0, 59] };
   if (CUT[name]) clip = THREE.AnimationUtils.subclip(clip, name, CUT[name][0], CUT[name][1], 30);
   // O subclip apaga as trilhas que só têm quadro fora do trecho (ossos parados): sem elas o osso voltaria à
   // pose T. Recoloca cada uma como valor constante.
@@ -41,11 +45,11 @@ for (const [name, file] of pairs) {
   console.log(name, clip.duration.toFixed(2) + 's', clip.tracks.length, 'tracks', clip.tracks.slice(0, 3).map((t) => t.name));
 }
 // "idle": primeiro quadro de look1 mantido parado (base de quando o personagem está em pé, sem fazer nada).
-if (out.look1) {
+if (out.look1 && !merge) {
   const idle = JSON.parse(JSON.stringify(out.look1));
   idle.name = 'idle'; idle.duration = 1; idle.uuid = undefined;
   for (const t of idle.tracks) { const n = t.values.length / t.times.length; t.values = [...t.values.slice(0, n), ...t.values.slice(0, n)]; t.times = [0, 1]; }
   out.idle = idle;
 }
-fs.writeFileSync('public/assets/models/anims.json', JSON.stringify(out));
-console.log(fs.statSync('public/assets/models/anims.json').size / 1024 | 0, 'KB');
+fs.writeFileSync(OUT, JSON.stringify(out));
+console.log(fs.statSync(OUT).size / 1024 | 0, 'KB');

@@ -21,9 +21,14 @@ export const ATTACKS = {
   // Chute (Kicking 1): empurra o inimigo para longe (pouco dano, muito empurrão).
   kick: { cost: 14, dmg: 6, windows: [[0.33, 0.63]], bones: ['LeftFoot', 'LeftLeg'], close: 0.9, reach: 2.0, speed: 1.35, cooldown: 0.9, strength: 1.4, push: 8 },
   // Armas (usam os clipes de elbow/punch; o acerto vem de pontos ao longo da própria arma).
-  axe: { clip: 'elbow', weapon: true, cost: 22, dmg: 26, windows: [[0.42, 0.62]], close: 1.25, reach: 2.1, speed: 1.12, cooldown: 1.0, strength: 1.7, push: 3, hitR: 0.12 },
+  // Machado (Pro Melee Axe Pack): três golpes que se alternam; o machado segue a mão do clipe.
+  // As janelas foram medidas pela velocidade da mão em cada clipe (o trecho rápido do golpe).
+  axe: { variants: ['axeH', 'axeD', 'axeB'] },
+  axeH: { clip: 'axHoriz', weapon: 'axe', cost: 20, dmg: 24, windows: [[0.44, 0.62]], close: 1.15, reach: 2.1, speed: 1.35, cooldown: 0.55, strength: 1.6, push: 3, hitR: 0.12 },
+  axeD: { clip: 'axDown', weapon: 'axe', cost: 24, dmg: 30, windows: [[0.37, 0.58]], close: 1.1, reach: 2.0, speed: 1.3, cooldown: 0.65, strength: 1.9, push: 2, hitR: 0.12 },
+  axeB: { clip: 'axBackhand', weapon: 'axe', cost: 20, dmg: 22, windows: [[0.42, 0.68]], close: 1.15, reach: 2.1, speed: 1.45, cooldown: 0.55, strength: 1.5, push: 3, hitR: 0.12 },
   // Só o tridente usa o clipe Double Dagger Stab (duas estocadas): uma janela de acerto para cada.
-  trident: { clip: 'daggerStab', weapon: true, cost: 18, dmg: 12, windows: [[0.33, 0.5], [0.79, 0.96]], close: 1.7, reach: 2.7, speed: 1.2, cooldown: 0.9, strength: 1.2, push: 0.6, hitR: 0.09 },
+  trident: { clip: 'daggerStab', weapon: 'trident', cost: 18, dmg: 12, windows: [[0.33, 0.5], [0.79, 0.96]], close: 1.7, reach: 2.7, speed: 1.2, cooldown: 0.9, strength: 1.2, push: 0.6, hitR: 0.09 },
   elbow: { cost: 12, dmg: 15, windows: [[0.3, 0.6]], bones: ['RightForeArm', 'LeftForeArm', 'RightHand', 'LeftHand'], close: 0.62, reach: 1.6, speed: 1.3, cooldown: 0.9, strength: 1.5 },
 };
 /** Reações por golpe e altura do impacto (cabeça / corpo): coerentes com onde o golpe pegou. */
@@ -49,13 +54,22 @@ const SWING = {
   },
 };
 const REACTS = {
-  axe: { head: ['hitHead', 'hitFace'], body: ['hitBody'] },
+  // golpes de machado: reações fortes, do lado de onde o golpe veio
+  axeH: { head: ['reactRight', 'hitHead'], body: ['reactRight', 'reactGut'] },
+  axeD: { head: ['hitHead', 'reactGut'], body: ['reactGut'] },
+  axeB: { head: ['reactLeft', 'hitFace'], body: ['reactLeft', 'reactGut'] },
   trident: { head: ['hitFace'], body: ['hitBody', 'takePunch'] },
   uppercut: { head: ['hitUppercut'], body: ['hitBody'] },
   kick: { head: ['hitBody'], body: ['hitBody', 'takePunch'] },
   punch: { head: ['hitFace', 'takePunch'], body: ['hitBody', 'takePunch'] },
   elbow: { head: ['hitHead', 'hitFace'], body: ['hitBody'] },
 };
+/** Pegada no referencial da mão (clipes de arma do Mixamo): giro em volta do cabo e posição na palma (m). */
+const GRIP = { axe: { spin: 0, y: 0.085, z: 0.025 } };
+/** Clipes em loop (o resto toca uma vez). ax* = com o machado na mão. */
+const LOOPED = ['idle', 'walk', 'run', 'axIdle', 'axWalk', 'axWalkB', 'axWalkL', 'axWalkR', 'axRun', 'axRunB'];
+/** Camadas só da parte de cima do corpo (por cima de andar/parado). */
+const UPPER = ['block', 'axBlock'];
 const ONESHOTS = ['punch', 'elbow', 'hitBody', 'hitHead', 'hitFace', 'takePunch', 'throwAgg', 'throwVic'];
 /**
  * Finalização "Arremesso de ombro" (dois clipes do Mixamo feitos juntos: agressor e vítima).
@@ -181,20 +195,21 @@ export class Player {
     this.actions = {};
     this.w = {}; // peso atual de cada clipe (muda aos poucos: transições suaves)
     for (const k of Object.keys(data)) {
-      if (k === 'block') continue; // entra abaixo, só com a parte de cima do corpo
+      if (UPPER.includes(k)) continue; // entra abaixo, só com a parte de cima do corpo
       const a = this.mixer.clipAction(THREE.AnimationClip.parse(data[k]));
-      if (!['idle', 'walk', 'run'].includes(k)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; } // o resto toca uma vez
+      if (!LOOPED.includes(k)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; } // o resto toca uma vez
       a.play();
       this.w[k] = k === 'idle' ? 1 : 0;
       a.setEffectiveWeight(this.w[k]);
       this.actions[k] = a;
     }
     // Bloqueio: só a parte de cima do corpo (braços/tronco/cabeça), em loop, por cima de andar/parado.
-    if (data.block) {
-      const ub = THREE.AnimationClip.parse(data.block);
+    for (const k of UPPER) {
+      if (!data[k]) continue;
+      const ub = THREE.AnimationClip.parse(data[k]);
       ub.tracks = ub.tracks.filter((t) => !/mixamorig(Hips|LeftUpLeg|RightUpLeg|LeftLeg|RightLeg|LeftFoot|RightFoot|LeftToeBase|RightToeBase|LeftToe_End|RightToe_End)\./.test(t.name));
       const a = this.mixer.clipAction(ub); a.setLoop(THREE.LoopRepeat); a.play(); a.setEffectiveWeight(0);
-      this.actions.block = a; this.w.block = 0;
+      this.actions[k] = a; this.w[k] = 0;
     }
     this.look = null; this.idleT = 0; this.nextLook = 3 + Math.random() * 3;
     this.snap = null; this.blend = 1; this.lastMode = null;
@@ -214,9 +229,15 @@ export class Player {
 
   /** Começa um soco ('punch') ou cotovelada ('elbow'). `aimYaw` vira o corpo para o alvo. */
   tryAttack(kind, aimYaw = null) {
+    const vs = ATTACKS[kind]?.variants;
+    if (vs) { // alterna os golpes (sem repetir o último)
+      const opts = vs.filter((v) => v !== this.lastVariant && this.actions?.[ATTACKS[v].clip]);
+      if (!opts.length) return false;
+      kind = opts[Math.floor(Math.random() * opts.length)];
+    }
     const spec = ATTACKS[kind];
     if (!spec || this.attackCool > 0 || this.busy || this.stun > 0 || this.frozen || !this.alive || this.swimming || !this.onGround || !this.mixer) return false;
-    if (spec.weapon && this.weapon?.type !== kind) return false; // sem a arma na mão
+    if (spec.weapon && this.weapon?.type !== spec.weapon) return false; // sem a arma na mão
     if (this.stamina < spec.cost * 0.5) { this.tiredT = 0.6; return false; } // sem fôlego
     const clip = spec.clip ?? kind;
     const st = this.startOneShot(clip, spec.speed);
@@ -224,6 +245,7 @@ export class Player {
     this.stamina = Math.max(0, this.stamina - spec.cost); this.staminaT = 0.9;
     if (aimYaw !== null) this.turnTo = aimYaw; // gira aos poucos, sem estalo
     this.attack = { ...st, kind, landed: [] };
+    if (vs) this.lastVariant = kind;
     this.audio?.whoosh?.(spec.strength);
     return true;
   }
@@ -241,9 +263,17 @@ export class Player {
     const holder = new THREE.Group();
     const ws = this.bones.RightHand.getWorldScale(new THREE.Vector3()).x || this.model.scale.x;
     holder.scale.setScalar(1 / ws);
-    const qWorld = new THREE.Quaternion().setFromAxisAngle(AX, 0.5);
-    holder.quaternion.copy(this.handRestQ).invert().multiply(qWorld);
-    holder.position.set(0, 0.03 / ws, 0);
+    if (type === 'axe' && this.actions?.axIdle) {
+      // Clipes do pacote de machado: a mão já faz a pegada. O cabo atravessa o punho fechado
+      // (eixo X da mão: do mindinho para o indicador), com a cabeça do lado do polegar,
+      // no meio da palma (um pouco para dentro dos dedos e para fora da palma).
+      holder.quaternion.setFromEuler(new THREE.Euler(GRIP.axe.spin, 0, -Math.PI / 2, 'ZXY'));
+      holder.position.set(0, GRIP.axe.y / ws, GRIP.axe.z / ws);
+    } else {
+      const qWorld = new THREE.Quaternion().setFromAxisAngle(AX, 0.5);
+      holder.quaternion.copy(this.handRestQ).invert().multiply(qWorld);
+      holder.position.set(0, 0.03 / ws, 0);
+    }
     holder.add(mesh);
     this.bones.RightHand.add(holder);
     this.weapon = { type, holder, models, baseQ: holder.quaternion.clone(), basePos: holder.position.clone(), ws, swingW: 0 };
@@ -266,10 +296,10 @@ export class Player {
     const w = this.weapon;
     if (!w) return;
     const a = this.attack, spec = a && ATTACKS[a.kind];
-    const on = !!(spec?.weapon && a);
+    const on = !!(spec?.weapon && a && SWING[a.kind]);
     w.swingW += ((on ? 1 : 0) - w.swingW) * (1 - Math.exp(-18 * dt));
     if (w.swingW < 0.01) { w.holder.quaternion.copy(w.baseQ); w.holder.position.copy(w.basePos); return; }
-    const sw = SWING[a ? a.kind : w.type](a ? a.t / a.dur : 1);
+    const sw = (SWING[a?.kind] ?? SWING[w.type])?.(SWING[a?.kind] ? a.t / a.dur : 1) ?? { pitch: 0.5, off: 0 };
     const hand = this.bones.RightHand;
     this.pivot.updateMatrixWorld(true);
     hand.updateWorldMatrix(true, false);
@@ -477,7 +507,7 @@ export class Player {
       if (heavy && weapon !== 'kick' && this.alive) { // golpe forte quebra a guarda
         this.guardBreak = 1.6; this.guardW = 0;
         this.turnTo = Math.atan2(dx, dz);
-        this.react = this.startOneShot('hitBody', 1.15) ?? null;
+        this.react = this.startOneShot(this.weapon?.type === 'axe' && this.actions?.axBlockHit ? 'axBlockHit' : 'hitBody', 1.15) ?? null;
       }
       return;
     }
@@ -639,7 +669,10 @@ export class Player {
     } else if (this.swimming && !this.isBot && this.speedNow > 0.5) {
       this.stepDist += this.speedNow * dt; if (this.stepDist > 1.6) { this.stepDist = 0; this.audio?.step?.('water', false); }
     }
-    if (moving) { this.yaw = lerpAngle(this.yaw, Math.atan2(wantX, wantZ), 1 - Math.exp(-14 * dt)); this.turnTo = null; }
+    // Com o machado e um inimigo perto (sem correr): fica de frente para ele e anda de lado/para trás.
+    const foe = moving && this.weapon?.type === 'axe' && !wantsSprint && this.actions?.axWalkL ? this.nearestEnemy(4.5) : null;
+    if (foe) { this.yaw = lerpAngle(this.yaw, Math.atan2(foe.pos.x - this.pos.x, foe.pos.z - this.pos.z), 1 - Math.exp(-10 * dt)); this.turnTo = null; }
+    else if (moving) { this.yaw = lerpAngle(this.yaw, Math.atan2(wantX, wantZ), 1 - Math.exp(-14 * dt)); this.turnTo = null; }
     else if (this.turnTo !== null) {
       this.yaw = lerpAngle(this.yaw, this.turnTo, 1 - Math.exp(-11 * dt));
       if (Math.abs(((this.turnTo - this.yaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI) < 0.02) this.turnTo = null;
@@ -766,24 +799,42 @@ export class Player {
     const one = this.fin?.name ?? this.attack?.name ?? this.react?.name ?? null;
     this.updateLook(dt, spd, !!one);
     const tgt = {};
+    const axe = this.weapon?.type === 'axe' && !!W.axIdle;
     if (one) tgt[one] = 1;
     else {
       const m = clamp((spd - 0.15) / 0.7, 0, 1); // 0 = parado … 1 = andando
       const r = clamp((spd - PLAYER.walkSpeed * 1.1) / (PLAYER.walkSpeed * PLAYER.sprintMultiplier * 0.85 - PLAYER.walkSpeed * 1.1), 0, 1);
-      tgt.walk = m * (1 - r); tgt.run = m * r;
-      const still = 1 - m;
-      if (this.look) {
+      if (axe) {
+        // Com o machado: andar em guarda nas 4 direções, pela direção do movimento em relação ao corpo.
+        const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
+        const vl = Math.hypot(this.vel.x, this.vel.z) || 1;
+        const fwd = (this.vel.x * fx + this.vel.z * fz) / vl, left = (this.vel.x * fz - this.vel.z * fx) / vl;
+        const wf = Math.max(0, fwd), wb = Math.max(0, -fwd), wl = Math.max(0, left), wr = Math.max(0, -left), sum = wf + wb + wl + wr || 1;
+        tgt.axWalk = m * (1 - r) * wf / sum; tgt.axRun = m * r * wf / sum;
+        tgt.axWalkB = m * (1 - r) * wb / sum; tgt.axRunB = m * r * wb / sum;
+        tgt.axWalkL = m * wl / sum; tgt.axWalkR = m * wr / sum;
+        tgt.axIdle = 1 - m;
+      } else { tgt.walk = m * (1 - r); tgt.run = m * r; }
+      const still = axe ? 0 : 1 - m;
+      if (axe) { /* parado com o machado: axIdle (sem olhar em volta) */ }
+      else if (this.look) {
         const fadeOut = this.look.t > this.look.dur - 0.7;
         tgt[this.look.name] = fadeOut ? 0 : still;
         tgt.idle = fadeOut ? still : 0;
       } else tgt.idle = still;
     }
     // Guarda: a camada de cima (braços) domina o andar/parado quanto mais erguida estiver a guarda.
-    if (W.block) tgt.block = one ? 0 : this.guardW * 8;
+    const blk = axe && W.axBlock ? 'axBlock' : 'block';
+    if (W[blk]) tgt[blk] = one ? 0 : this.guardW * 8;
     const k = 1 - Math.exp(-dt * (one ? 13 : 8));
     for (const n in W) { w[n] += ((tgt[n] ?? 0) - w[n]) * k; W[n].setEffectiveWeight(w[n]); }
     W.walk.timeScale = clamp(spd / WALK_NATURAL, 0.5, 2.2);
     W.run.timeScale = clamp(spd / RUN_NATURAL, 0.6, 1.8);
+    if (axe) { // velocidades em que os clipes do pacote foram gravados (m/s)
+      for (const [n, v] of [['axWalk', 1.05], ['axWalkB', 0.95], ['axWalkL', 0.97], ['axWalkR', 1.09]]) if (W[n]) W[n].timeScale = clamp(spd / v, 0.5, 2.4);
+      if (W.axRun) W.axRun.timeScale = clamp(spd / 2.54, 0.6, 2);
+      if (W.axRunB) W.axRunB.timeScale = clamp(spd / 1.95, 0.6, 2);
+    }
     this.mixer.update(dt);
   }
 
