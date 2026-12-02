@@ -586,6 +586,7 @@ export class Player {
   }
 
   spawn(x, z, yaw = this.yaw) {
+    this.dying = false;
     this.pos.set(x, this.terrain.heightAt(x, z) + 0.27, z);
     this.yaw = yaw;
     this.vel.set(0, 0, 0);
@@ -781,6 +782,14 @@ export class Player {
         const dx = attacker.pos.x - this.pos.x, dz = attacker.pos.z - this.pos.z;
         this.lieSign = (Math.sin(this.yaw) * dx + Math.cos(this.yaw) * dz) >= 0 ? 1 : -1;
       }
+      // Morte em combate com o clipe de queda: vira de frente para quem matou e cai para trás, para longe dele.
+      if (cause === 'combat' && this.actions?.death && !this.swimming) {
+        this.dying = true; this.react = null; this.fin = null;
+        if (attacker) this.yaw = Math.atan2(attacker.pos.x - this.pos.x, attacker.pos.z - this.pos.z);
+        this.turnTo = null;
+        const a = this.actions.death; a.reset(); a.timeScale = 1; a.play();
+        this.forceSnap = 0.15;
+      }
       const w = this.dropWeapon?.();
       this.audio?.cannon?.(); // tiro de canhão: um tributo morreu
       this.combat?.death?.(this);
@@ -806,7 +815,7 @@ export class Player {
     if (!this.hasBones) return;
     const B = this.bones;
     // Quanto o corpo está caído de costas (arremessado) e inclinado (nadando).
-    const targetLie = stunned ? 1 : 0;
+    const targetLie = stunned && !this.dying ? 1 : 0; // morte em combate: quem deita é o clipe
     this.lie += (targetLie - this.lie) * (1 - Math.exp(-(stunned ? 14 : 7) * dt));
     this.swimLean += ((this.swimming ? 1 : 0) - this.swimLean) * (1 - Math.exp(-8 * dt));
     this.runLean += ((this.mixer && this.lie < 0.05 && this.onGround ? (this.speedNow > 3.6 ? 0.14 : this.speedNow > 1.5 ? 0.05 : 0) : 0) - this.runLean) * (1 - Math.exp(-6 * dt));
@@ -863,7 +872,7 @@ export class Player {
   /** Pesos dos clipes: parado, andar/correr (mistura pela velocidade), olhar em volta, golpes e reações. */
   updateClips(dt, spd) {
     const W = this.actions, w = this.w;
-    const one = this.fin?.name ?? this.attack?.name ?? this.react?.name ?? null;
+    const one = this.dying ? 'death' : this.fin?.name ?? this.attack?.name ?? this.react?.name ?? null;
     this.updateLook(dt, spd, !!one);
     const tgt = {};
     const ST = STYLES[this.weapon?.type], armed = !!(ST && W[ST.idle]);
@@ -976,7 +985,7 @@ export class Player {
     const spd = this.speedNow;
     // no ar com clipes: depois de pular, ou caindo há um instante (lombadas pequenas não contam)
     const airClip = !this.onGround && !this.swimming && this.actions?.fallIdle && !this.busy && ((this.jumpT ?? 9) < 9 || this.airT > 0.15);
-    if (this.mixer && this.lie < 0.05 && (this.onGround || airClip) && !this.swimming) { this.updateClips(dt, spd); if (this.guardW > 0.02 && !this.actions?.block) this.applyGuard(); this.applyHeadLook(dt); this.applyWeaponSwing(dt); return 'clip'; }
+    if (this.mixer && (this.dying || (this.lie < 0.05 && (this.onGround || airClip) && !this.swimming))) { this.updateClips(dt, spd); if (this.guardW > 0.02 && !this.actions?.block) this.applyGuard(); this.applyHeadLook(dt); this.applyWeaponSwing(dt); return 'clip'; }
     if (this.mixer) { // no ar, nadando ou caído: pose procedural; os clipes voltam do parado
       for (const n in this.w) { this.w[n] = n === 'idle' ? 1 : 0; this.actions[n].setEffectiveWeight(this.w[n]); }
       this.look = null; this.idleT = 0;
