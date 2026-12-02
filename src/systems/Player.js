@@ -8,7 +8,9 @@ import { WEAPONS, makeWeaponMesh, buildShield } from './Weapons.js';
 
 const tmpQ = new THREE.Quaternion(), tmpQ2 = new THREE.Quaternion(), tmpQ3 = new THREE.Quaternion(), AX = new THREE.Vector3(1, 0, 0), AZ = new THREE.Vector3(0, 0, 1);
 const clamp = THREE.MathUtils.clamp;
-const tmpV = new THREE.Vector3();
+const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3();
+/** Finalização com a pegada do arquivo: quanto o tridente desliza na mão (m, ao longo do cabo; negativo = para o cabo). */
+const FIN_GRIP_SLIDE = -0.17;
 // Velocidade (m/s) em que cada clipe do Mixamo foi gravado: serve para não deslizar os pés.
 const WALK_NATURAL = 1.5, RUN_NATURAL = 4.6;
 /** Golpes: clipe, dano, instantes do clipe (0..1) em que o golpe acerta, alcance (m) e reação de quem apanha. */
@@ -137,9 +139,9 @@ const ONESHOTS = ['punch', 'elbow', 'hitBody', 'hitHead', 'hitFace', 'takePunch'
 export const FINISHER = { agg: 'throwAgg', vic: 'throwVic', t0: 0.35, landing: 2.2, speed: 1.0, dmg: 40, hp: 40, range: 1.9, hold: 1.1 };
 /**
  * Finalização com a lança (só com o tridente na mão): lançada e queda, convertida do esqueleto Unreal
- * (scripts/retarget-unreal.mjs, agressor e vítima no mesmo referencial). `landing` = a lança acerta.
+ * (scripts/retarget-unreal.mjs, agressor e vítima no mesmo referencial). `landing` = a ponta da lança entra na vítima (estocada de cima, ~4,6 s no clipe).
  */
-export const FINISHER_SPEAR = { agg: 'spearAgg', vic: 'spearVic', t0: 0, landing: 0.5, speed: 1.0, dmg: 40, hp: 40, range: 1.9, hold: 1.6, weapon: 'trident' };
+export const FINISHER_SPEAR = { agg: 'spearAgg', vic: 'spearVic', t0: 0, knock: 0.7, landing: 4.6, speed: 1.0, dmg: 40, hp: 40, range: 1.9, hold: 1.6, weapon: 'trident' };
 /** Parado: de vez em quando olha em volta (nervoso) ou por cima do ombro. */
 const LOOKS = ['look1', 'look2', 'look3', 'look4', 'look5', 'look6'];
 /** Clipes longos demais: a reação termina antes (o personagem já voltou à posição de luta). */
@@ -212,11 +214,14 @@ export class Player {
     fbx.updateMatrixWorld(true);
     fbx.position.y -= new THREE.Box3().setFromObject(fbx).min.y;
     const data = await (await fetch(base + 'anims.json')).json().catch(() => null);
-    return (Player._asset = { fbx, data });
+    // pegada da arma na mão quadro a quadro, para clipes que trazem a arma (scripts/weapon-grip-unreal.mjs)
+    const grips = await (await fetch(base + 'grips.json')).json().catch(() => ({}));
+    return (Player._asset = { fbx, data, grips });
   }
 
   async load(url, { tint = null } = {}) {
-    const { fbx: src, data } = await Player.loadAsset(url);
+    const { fbx: src, data, grips } = await Player.loadAsset(url);
+    this.grips = grips ?? {};
     const fbx = cloneSkinned(src);
     fbx.traverse((o) => {
       if (o.isBone) {
@@ -412,7 +417,24 @@ export class Player {
     const a = this.attack, spec = a && ATTACKS[a.kind];
     const on = !!(spec?.weapon && a && SWING[a.kind]);
     w.swingW += ((on ? 1 : 0) - w.swingW) * (1 - Math.exp(-18 * dt));
-    if (w.swingW < 0.01) { w.holder.quaternion.copy(w.baseQ); w.holder.position.copy(w.basePos); return; }
+    // Finalização com a arma do clipe: a arma segue a pegada gravada no arquivo original (gira na mão para a estocada).
+    const gr = this.fin?.role === 'agg' && this.grips?.[this.fin.name];
+    w.finW = Math.min(1, Math.max(0, (w.finW ?? 0) + (gr ? dt : -dt) / 0.2));
+    if (gr) w.finGrip = { gr, t: this.actions[this.fin.name].time };
+    if (w.finW > 0 && w.finGrip) {
+      const { gr: G, t } = w.finGrip, ts = G.times;
+      let i = 0; while (i < ts.length - 2 && ts[i + 1] <= t) i++;
+      const k = clamp((t - ts[i]) / Math.max(1e-6, ts[i + 1] - ts[i]), 0, 1);
+      const qa = tmpQ.fromArray(G.q, i * 4), qb = tmpQ2.fromArray(G.q, i * 4 + 4), q = qa.slerp(qb, k);
+      const p = tmpV.set(G.p[i * 3] + (G.p[i * 3 + 3] - G.p[i * 3]) * k, G.p[i * 3 + 1] + (G.p[i * 3 + 4] - G.p[i * 3 + 1]) * k, G.p[i * 3 + 2] + (G.p[i * 3 + 5] - G.p[i * 3 + 2]) * k);
+      const e = w.finW * w.finW * (3 - 2 * w.finW);
+      w.holder.quaternion.copy(w.baseQ).slerp(q, e);
+      // o tridente é ~0,17 m mais comprido da mão à ponta que a lança do arquivo: desliza no cabo (a ponta não entra no chão)
+      p.addScaledVector(tmpV2.set(0, FIN_GRIP_SLIDE / w.ws, 0).applyQuaternion(q), 1);
+      w.holder.position.copy(w.basePos).lerp(p, e);
+      if (w.finW >= 1 || gr) return;
+    } else if (!gr) w.finGrip = null;
+    if (w.swingW < 0.01) { if (!(w.finW > 0)) { w.holder.quaternion.copy(w.baseQ); w.holder.position.copy(w.basePos); } return; }
     const sw = (SWING[a?.kind] ?? SWING[w.type])?.(SWING[a?.kind] ? a.t / a.dur : 1) ?? { pitch: 0.5, off: 0 };
     const hand = this.bones.RightHand;
     this.pivot.updateMatrixWorld(true);
@@ -478,6 +500,27 @@ export class Player {
     const rot = (x, z) => [x * Math.cos(theta) + z * Math.sin(theta), -x * Math.sin(theta) + z * Math.cos(theta)];
     const [rax, raz] = rot(A0.x, A0.z), [rvx, rvz] = rot(V0.x, V0.z);
     const T = new THREE.Vector3(this.pos.x - rax, 0, this.pos.z - raz);
+    // Onde cada um termina (quadril no fim do clipe): se sair da arena (campo de força) ou cair dentro de um
+    // obstáculo, a cena toda se desloca um pouco no começo (senão o corpo pula ou leva choque quando volta ao controle).
+    const aggOff = new THREE.Vector3();
+    {
+      const lim = ARENA.radius - PLAYER.radius - 0.4, sh = new THREE.Vector3(), q = new THREE.Vector3();
+      for (let it = 0; it < 3; it++) {
+        let best = null;
+        for (const c of [ca.getClip(), cv.getClip()]) {
+          const h = Player.hipsAt(c, c.duration).multiplyScalar(s), [ex, ez] = rot(h.x, h.z);
+          q.set(T.x + sh.x + ex, 0, T.z + sh.z + ez);
+          const x0 = q.x, z0 = q.z, d = Math.hypot(q.x, q.z);
+          if (d > lim) { q.x *= lim / d; q.z *= lim / d; }
+          q.y = this.terrain.heightAt(q.x, q.z); this.collisions?.resolve(q, PLAYER.radius);
+          const dx = q.x - x0, dz = q.z - z0;
+          if (dx * dx + dz * dz > 1e-6 && (!best || Math.hypot(dx, dz) > Math.hypot(best[0], best[1]))) best = [dx, dz];
+        }
+        if (!best) break;
+        sh.x += best[0]; sh.z += best[1];
+      }
+      T.add(sh); aggOff.set(-sh.x, 0, -sh.z);
+    }
     // a vítima começa onde o clipe quer: o desvio some em ~0,3 s (sem estalo)
     const off = new THREE.Vector3(v.pos.x - (T.x + rvx), 0, v.pos.z - (T.z + rvz));
     const dur = (ca.getClip().duration - F.t0) / F.speed;
@@ -485,16 +528,17 @@ export class Player {
       who.attack = null; who.react = null; who.guardW = 0; who.vel.set(0, 0, 0); who.turnTo = null;
       const a = who.actions[name]; a.reset(); a.time = F.t0; a.timeScale = F.speed; a.play();
       who.fin = { role, name, t: 0, dur, T, theta, off: offset, other, hit: false, y: who.pos.y, s, clip: a.getClip(), F };
-      if (role === 'vic') {
-        // A vítima pode estar agachada, de guarda ou com a arma erguida: as camadas antigas (a de segurar a
-        // arma pesa 8) levavam ~0,3 s para sumir e a pose do clipe chegava fraca/errada no começo. Zera tudo
-        // e deixa o blendPose fazer a transição suave da pose anterior para a do clipe.
-        who.crouch = false; who.look = null;
-        for (const n in who.w) { who.w[n] = n === name ? 1 : 0; who.actions[n].setEffectiveWeight(who.w[n]); }
-        who.forceSnap = 0.15;
+      // Os dois começam já no clipe: agachado, olhar em volta e camadas antigas (a de segurar a arma pesa 8)
+      // zeradas; o blendPose faz a transição suave da pose anterior para a do clipe.
+      who.crouch = false; who.look = null;
+      for (const n in who.w) { who.w[n] = n === name ? 1 : 0; who.actions[n].setEffectiveWeight(who.w[n]); }
+      who.forceSnap = 0.15;
+      if (role === 'agg') {
+        // o giro até a direção do clipe é suave (0,25 s), em volta do próprio quadril (o corpo não pula de lado)
+        who.fin.yaw0 = who.yaw; who.fin.A0 = A0.clone();
       }
     };
-    mk('agg', this, F.agg, v, new THREE.Vector3());
+    mk('agg', this, F.agg, v, aggOff);
     mk('vic', v, F.vic, this, off);
     this.audio?.whoosh?.(1.2);
     return true;
@@ -507,8 +551,23 @@ export class Player {
     this.yaw = f.theta; this.turnTo = null; this.speedNow = 0;
     const k = Math.exp(-f.t * 9);
     this.root.position.set(f.T.x + f.off.x * k, f.y, f.T.z + f.off.z * k);
+    if (f.role === 'agg' && f.yaw0 != null && f.t < 0.25) {
+      const e = f.t / 0.25, u = 1 - e * e * (3 - 2 * e);
+      const d = ((f.yaw0 - f.theta + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+      const y = f.theta + d * u, a = f.A0, c0 = Math.cos(f.theta), s0 = Math.sin(f.theta), c1 = Math.cos(y), s1 = Math.sin(y);
+      // quadril (clipe em t0) no mesmo lugar com o giro y que com o giro final
+      this.yaw = y;
+      this.root.position.x += (a.x * c0 + a.z * s0) - (a.x * c1 + a.z * s1);
+      this.root.position.z += (-a.x * s0 + a.z * c0) - (-a.x * s1 + a.z * c1);
+    }
     // Vítima: o impacto no chão (dano e efeitos).
     const F = f.F ?? FINISHER;
+    // primeiro golpe (só efeito: faíscas e som na cabeça, a vítima cai); o dano vem no golpe final (landing)
+    if (f.role === 'vic' && F.knock && !f.knocked && f.t * F.speed >= F.knock - F.t0) {
+      f.knocked = true;
+      const p = new THREE.Vector3(); (this.bones.Head ?? this.bones.Spine2 ?? this.root).getWorldPosition(p);
+      this.combat?.hit({ point: p, strength: 1.6, victim: this, attacker: f.other, blocked: false, head: true });
+    }
     if (f.role === 'vic' && !f.hit && f.t * F.speed >= F.landing - F.t0) {
       f.hit = true;
       // faíscas onde a lança entra (o peito), não na altura do joelho
@@ -543,9 +602,37 @@ export class Player {
     const h = Player.hipsAt(f.clip, f.clip.duration).multiplyScalar(f.s);
     const c = Math.cos(f.theta), sn = Math.sin(f.theta);
     this.pos.x = f.T.x + h.x * c + h.z * sn; this.pos.z = f.T.z - h.x * sn + h.z * c;
-    this.pos.y = this.terrain.heightAt(this.pos.x, this.pos.z);
+    if (f.role === 'agg') {
+      // não termina dentro de obstáculo nem além do campo de força (senão leva choque logo ao voltar)
+      this.collisions?.resolve(this.pos, PLAYER.radius);
+      const lim = ARENA.radius - PLAYER.radius - 0.05, d = Math.hypot(this.pos.x, this.pos.z);
+      if (d > lim) { this.pos.x *= lim / d; this.pos.z *= lim / d; }
+      // em cima do corpo caído: dá um passo para fora (suave, pelo empurrão que decai e respeita colisões)
+      const o = f.other, B = o.bones;
+      if (o.hasBones) {
+        let px = 0, pz = 0;
+        for (const n of ['Hips', 'Spine2', 'Head', 'LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg', 'LeftFoot', 'RightFoot']) {
+          if (!B[n]) continue;
+          B[n].getWorldPosition(tmpV);
+          const dx = this.pos.x - tmpV.x, dz = this.pos.z - tmpV.z, dd = Math.hypot(dx, dz), need = 0.55;
+          if (dd < need) { const m = (need - dd) / (dd || 1); px += (dd ? dx : -Math.sin(this.yaw)) * m; pz += (dd ? dz : -Math.cos(this.yaw)) * m; }
+        }
+        const pl = Math.hypot(px, pz);
+        if (pl > 0.6) { px *= 0.6 / pl; pz *= 0.6 / pl; }
+        this.knock.set(px * 4.5, 0, pz * 4.5);
+      }
+    }
+    this.pos.y = this.groundAt(this.pos.x, this.pos.z);
     this.vel.set(0, 0, 0);
-    this.turnTo = Math.atan2(f.other.pos.x - this.pos.x, f.other.pos.z - this.pos.z);
+    if (f.role === 'agg' && this.bones.Hips && this.rest.Hips) {
+      // o corpo passa a olhar para onde o quadril do clipe terminou virado (sem girar de repente para a vítima);
+      // a pose guardada para a mistura gira junto, para o corpo não pular de lado
+      const q = this.bones.Hips.quaternion.clone().multiply(this.rest.Hips.clone().invert());
+      const fw = new THREE.Vector3(0, 0, 1).applyQuaternion(q), d = Math.atan2(fw.x, fw.z);
+      this.yaw = f.theta + d; this.turnTo = null;
+      this.last.Hips?.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -d));
+      this.pivot.rotation.y = this.yaw;
+    } else this.turnTo = Math.atan2(f.other.pos.x - this.pos.x, f.other.pos.z - this.pos.z);
     this.fin = null;
     this.forceSnap = 0.5; // levanta (ou volta ao normal) misturando a pose em 0,5 s
     this.root.position.copy(this.pos);
