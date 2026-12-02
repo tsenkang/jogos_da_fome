@@ -58,7 +58,7 @@ export class Bot {
    */
   update(dt, target) {
     const p = this.p, inp = this.input;
-    inp.dir = null; inp.sprint = false; inp.guard = false;
+    inp.dir = null; inp.sprint = false; inp.guard = false; inp.dodge = false;
     this.cool -= dt; this.stateT -= dt; this.guardT -= dt; this.react -= dt;
     if (p.alive && !p.frozen && p.stun <= 0 && !p.busy) {
       const dx = target.pos.x - p.pos.x, dz = target.pos.z - p.pos.z, d = Math.hypot(dx, dz);
@@ -73,7 +73,11 @@ export class Bot {
         const threat = target.attack && d < 2.6;
         if (threat && !this.sawThreat) { this.sawThreat = true; this.react = 0.18 + Math.random() * 0.2; this.willGuard = Math.random() < 0.55; }
         if (!threat) this.sawThreat = false;
-        if (threat && this.willGuard && this.react <= 0) this.guardT = 0.5;
+        if (threat && this.willGuard && this.react <= 0) {
+          // às vezes esquiva em vez de bloquear (para trás ou abaixando)
+          if (Math.random() < 0.35 && p.stamina > 25) { inp.dodge = true; this.willGuard = false; if (Math.random() < 0.5) inp.dir = { x: -to.x, z: -to.z }; }
+          else this.guardT = 0.5;
+        }
         if (this.guardT > 0) { inp.guard = true; p.turnTo = Math.atan2(dx, dz); }
         else if (this.state === 'approach') {
           // com o tridente e o jogador a média distância: às vezes arremessa a lança
@@ -91,7 +95,7 @@ export class Bot {
             if (this.cool <= 0 && d < 1.8) {
               const r = Math.random(), guarding = target.guardW > 0.6;
               // contra guarda: chute (empurra); senão mistura soco, uppercut e cotovelada
-              const kind = p.weapon && r < 0.8 ? p.weapon.type : guarding && r < 0.6 ? 'kick' : r < 0.5 ? 'punch' : r < 0.68 ? 'uppercut' : r < 0.84 ? 'elbow' : 'kick';
+              const kind = p.weapon && r < 0.8 ? p.weapon.type : guarding && r < 0.6 ? 'kick' : d < 1.1 && r < 0.22 ? 'knee' : r < 0.5 ? 'punchV' : r < 0.66 ? 'uppercut' : r < 0.84 ? 'elbowV' : 'kick';
               if (p.tryAttack(kind, Math.atan2(dx, dz))) {
                 this.combo--; this.cool = 0.15 + Math.random() * 0.25;
                 if (this.combo <= 0) { this.state = 'retreat'; this.stateT = 1.6 + Math.random() * 1.8; }

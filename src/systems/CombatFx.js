@@ -45,6 +45,12 @@ export class CombatFx {
   }
 
   /** Morte: câmera lenta curta quando o jogador morre ou mata. */
+  /** Esquivou de um golpe: zunido curto e aviso na tela se foi o jogador. */
+  dodge(who) {
+    this.audio?.whoosh?.(0.9);
+    if (who === this.getPlayer()) this.hud?.message?.('ESQUIVOU');
+  }
+
   death(who) {
     const player = this.getPlayer();
     this.deathSlow = who === player ? 1.1 : 0.45;

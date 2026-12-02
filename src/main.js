@@ -140,7 +140,9 @@ const keys = { KeyW: 'fwd', ArrowUp: 'fwd', KeyS: 'back', ArrowDown: 'back', Key
 addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.code === 'KeyF') attack(player.mainAttack);
-  if (e.code === 'KeyE') attack('elbow');
+  if (e.code === 'KeyE') attack('elbowV');
+  if (e.code === 'KeyK') attack('knee'); // joelhada
+  if (e.code === 'KeyZ') player.requestDodge(); // esquiva (direção: para onde estiver andando)
   if (e.code === 'KeyU') attack('uppercut');
   if (e.code === 'KeyV') attack('kick');
   if (e.code === 'KeyT') { audio.start(); grab(player); }
@@ -164,7 +166,7 @@ document.addEventListener('pointerlockerror', () => { lockFailed = true; hud.loc
 document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; hud.setLocked(locked); });
 canvas.addEventListener('mousedown', (e) => {
   dragging = true;
-  if (locked || lockFailed) attack(e.button === 2 ? 'elbow' : e.button === 1 ? 'uppercut' : player.mainAttack); // esquerdo = soco, direito = cotovelada, do meio = uppercut
+  if (locked || lockFailed) attack(e.button === 2 ? 'elbowV' : e.button === 1 ? 'uppercut' : player.mainAttack); // esquerdo = soco, direito = cotovelada, do meio = uppercut
 });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 // Golpe do jogador: vira para o inimigo mais perto (mira assistida) ou para onde a câmera olha.
