@@ -101,19 +101,20 @@ function pose(p) {
 const GUARD = { G: [-0.14, 1.04, 0.12], sYaw: 0.05, sPitch: 0.14, roll: 0, yaw: -0.3, bend: 0.05, hipYaw: -0.15, hipY: 0, hipZ: 0, step: 0, lh: 0.48, free: 0, aimL: [0.3, 1.4, 0.5] };
 const K = (t, ease, over) => ({ t, ease, p: { ...GUARD, ...over } });
 const MOVES = {
-  trHold: [K(0, 'io', {}), K(1, 'io', {})],
+  // Guarda com respiração: o quadril desce 1,2 cm e o tronco gira/inclina um pouco, em ciclo de 2 s (loop sem emenda).
+  trHold: [K(0, 'io', {}), K(1, 'io', { hipY: -0.012, yaw: -0.33, bend: 0.065, G: [-0.14, 1.03, 0.12] }), K(2, 'io', {})],
   // Estocada longa: recua a lança, avança o pé da frente e crava em linha reta.
   trThrust: [
     K(0, 'io', {}),
     K(0.22, 'out', { G: [-0.24, 1.08, -0.30], yaw: -0.8, bend: -0.02, hipY: -0.04, hipZ: -0.12, sPitch: 0.1, lh: 0.42 }),
     K(0.34, 'in', { G: [-0.02, 1.16, 0.58], sYaw: 0.02, sPitch: 0.03, yaw: 0.15, bend: 0.18, hipY: -0.1, hipZ: 0.2, step: 0.22, lh: 0.55 }),
-    K(0.46, 'out', { G: [0.0, 1.15, 0.64], sYaw: 0.02, sPitch: 0.02, yaw: 0.2, bend: 0.2, hipY: -0.11, hipZ: 0.22, step: 0.22, lh: 0.55 }),
+    K(0.46, 'out', { G: [-0.02, 1.16, 0.58], sYaw: 0.02, sPitch: 0.03, yaw: 0.2, bend: 0.2, hipY: -0.11, hipZ: 0.22, step: 0.22, lh: 0.55 }),
     K(1.0, 'io', {}),
   ],
   // Varrida baixa: da direita para a esquerda, girando o tronco, a ponta passa na altura da cintura.
   trSweep: [
     K(0, 'io', {}),
-    K(0.30, 'out', { G: [-0.24, 1.06, 0.02], sYaw: -1.5, sPitch: -0.03, yaw: -0.95, hipYaw: -0.5, hipY: -0.03, lh: 0.45 }),
+    K(0.30, 'out', { G: [-0.24, 1.06, 0.02], sYaw: -1.5, sPitch: -0.03, yaw: -0.95, hipYaw: -0.65, hipY: -0.03, lh: 0.45 }),
     K(0.50, 'in', { G: [-0.06, 1.05, 0.5], sYaw: -0.05, sPitch: -0.03, yaw: -0.05, hipYaw: 0, hipY: -0.1, bend: 0.18, step: 0.2, lh: 0.5 }),
     K(0.64, 'out', { G: [0.1, 1.02, 0.4], sYaw: 1.3, sPitch: 0.0, yaw: 0.55, hipYaw: 0.4, hipY: -0.1, bend: 0.15, step: 0.2, lh: 0.5 }),
     K(1.15, 'io', {}),
@@ -121,9 +122,9 @@ const MOVES = {
   // Golpe de cima: ergue a lança acima da cabeça e crava para baixo e para a frente.
   trStab: [
     K(0, 'io', {}),
-    K(0.36, 'out', { G: [-0.30, 1.62, -0.12], sYaw: 0.05, sPitch: -0.45, roll: 0.5, yaw: -0.35, bend: -0.12, hipY: 0.02, lh: 0.4 }),
-    K(0.54, 'in', { G: [-0.18, 1.3, 0.62], sYaw: 0.12, sPitch: -0.36, roll: 0.2, yaw: 0.05, bend: 0.28, hipY: -0.17, hipZ: 0.2, step: 0.29, lh: 0.45 }),
-    K(0.66, 'out', { G: [-0.17, 1.25, 0.66], sYaw: 0.12, sPitch: -0.38, roll: 0.2, yaw: 0.06, bend: 0.3, hipY: -0.18, hipZ: 0.2, step: 0.29, lh: 0.45 }),
+    K(0.36, 'out', { G: [-0.30, 1.68, -0.12], sYaw: 0.05, sPitch: -0.45, roll: 0.5, yaw: -0.35, bend: -0.12, hipY: 0.02, lh: 0.4 }),
+    K(0.54, 'in', { G: [-0.22, 1.3, 0.62], sYaw: 0.12, sPitch: -0.36, roll: 0.2, yaw: 0.05, bend: 0.28, hipY: -0.17, hipZ: 0.2, step: 0.29, lh: 0.45 }),
+    K(0.66, 'out', { G: [-0.21, 1.25, 0.66], sYaw: 0.12, sPitch: -0.38, roll: 0.2, yaw: 0.06, bend: 0.3, hipY: -0.18, hipZ: 0.2, step: 0.29, lh: 0.45 }),
     K(1.2, 'io', {}),
   ],
 };

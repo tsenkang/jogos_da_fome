@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { fetchBinary } from './src/world/binary.js';
 import { loadWeaponModels, makeWeaponMesh } from './src/systems/Weapons.js';
-const q = new URLSearchParams(location.search), clipName = q.get('clip') ?? 'trThrust', N = +(q.get('n') ?? 8);
+const q = new URLSearchParams(location.search), clipName = q.get('clip') ?? 'trThrust', TIMES = q.get('times')?.split(',').map(Number), N = TIMES ? TIMES.length : +(q.get('n') ?? 8);
 const TW = 260, TH = 300, views = [['lado', -Math.PI / 2], ['3/4 frente', Math.PI * 0.2]];
 const canvas = document.getElementById('c'), R = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
 R.setSize(TW * N, TH * views.length); R.setScissorTest(true);
@@ -27,13 +27,13 @@ holder.add(w); if (q.get('spear') !== '0') B.RightHand.add(holder);
 const tgt = new THREE.Mesh(new THREE.CapsuleGeometry(0.23, 1.2, 4, 12), new THREE.MeshStandardMaterial({ color: 0x8a3b3b, transparent: true, opacity: 0.35 })); tgt.position.set(0, 0.85, 1.7); scene.add(tgt);
 const cam = new THREE.PerspectiveCamera(38, TW / TH, 0.1, 50), lab = document.getElementById('lab');
 for (let i = 0; i < N; i++) {
-  const t = clip.duration * i / (N - 1); mx.setTime(t); fbx.updateMatrixWorld(true);
+  const t = TIMES ? TIMES[i] : clip.duration * i / (N - 1); mx.setTime(t); fbx.updateMatrixWorld(true);
   const hips = B.Hips.getWorldPosition(new THREE.Vector3());
   views.forEach(([vn, a], j) => {
     const zoom = q.get('zoom') === 'hand', c = zoom ? B.RightHand.getWorldPosition(new THREE.Vector3()).lerp(B.LeftHand.getWorldPosition(new THREE.Vector3()), 0.5) : new THREE.Vector3(0, 1.05, 0.55);
     const dist = zoom ? 0.9 : 4.6; cam.position.set(c.x + Math.sin(a) * dist, c.y + (zoom ? 0.25 : 0.45), c.z + Math.cos(a) * dist); cam.lookAt(c);
     R.setViewport(i * TW, (views.length - 1 - j) * TH, TW, TH); R.setScissor(i * TW, (views.length - 1 - j) * TH, TW, TH); R.render(scene, cam);
-    const d = document.createElement('div'); d.style.left = i * TW + 'px'; d.style.top = j * TH + 'px'; d.textContent = `${clipName} ${vn} t=${t.toFixed(2)}s (${(i / (N - 1) * 100) | 0}%)`; lab.appendChild(d);
+    const d = document.createElement('div'); d.style.left = i * TW + 'px'; d.style.top = j * TH + 'px'; d.textContent = `${clipName} ${vn} t=${t.toFixed(2)}s (${(t / clip.duration * 100) | 0}%)`; lab.appendChild(d);
   });
 }
 document.title = 'pronto';

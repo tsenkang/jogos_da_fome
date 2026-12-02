@@ -466,7 +466,12 @@ export class Player {
       this.combat?.hit({ point: p, strength: 2.2, victim: this, attacker: f.other, blocked: false });
     }
     const total = f.dur + (f.role === 'vic' && this.alive ? F.hold : 0);
-    if (f.t >= total) this.endFinisher();
+    if (f.role === 'vic' && !this.alive && f.t >= f.dur) {
+      // vítima morta: o corpo fica na pose final do clipe (sem pular para a queda por código) até renascer
+      this.actions[f.name].paused = true;
+      this.deadT -= dt;
+      if (this.deadT <= 0) { this.endFinisher(); this.respawn(); return; }
+    } else if (f.t >= total) this.endFinisher();
     else if (f.t >= f.dur) { // clipe acabou: segura a última pose (o corpo no chão)
       const a = this.actions[f.name]; a.paused = true;
     }
