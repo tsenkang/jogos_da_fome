@@ -21,6 +21,7 @@ import { Grass } from './world/Grass.js';
 import { buildCornucopia, CORNUCOPIA } from './world/Cornucopia.js';
 import { PHOTO_TEXTURES } from './config/photoAssets.js';
 import { FlatGround, loadArenaMap, GEONOSIS } from './world/ArenaMap.js';
+import { Quality } from './systems/Quality.js';
 
 // Mapa: 'arena' (Geonosis Arena, padrão) ou 'ilha' (a ilha gerada com floresta e lago): ?mapa=ilha
 const MAP = new URLSearchParams(location.search).get('mapa') === 'ilha' ? 'ilha' : 'arena';
@@ -34,10 +35,12 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(65, 1, 0.1, RENDER.far);
 const resize = () => { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
+let quality = null; // modos de qualidade gráfica (criados depois do ambiente)
 addEventListener('resize', resize); resize();
 
 const audio = new AudioFx();
 const env = new Environment(scene, renderer);
+quality = new Quality({ renderer, scene, camera, env, hud });
 
 let terrain, water, vegetation, grass, bridges = null, generator = null, waterEnv = null;
 const collisions = new CollisionWorld(24);
@@ -149,6 +152,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyG' && !player.fin) player.dropWeapon();
   if (e.code === 'KeyX') { audio.start(); player.tryThrow(); } // arremessa o tridente
   if (e.code === 'KeyC') player.toggleCrouch();
+  if (e.code === 'KeyO') quality.next(); // qualidade gráfica
   if (e.code === 'KeyR') { audio.start(); player.tryFinisher(); } // finalização: arremesso de ombro
   if (e.code === 'KeyB') { bot.hostile = !bot.hostile; hud.message(bot.hostile ? 'BOT: LUTA' : 'BOT: BONECO'); }
   const k = keys[e.code]; if (k) { input[k] = true; e.preventDefault(); } });
@@ -240,7 +244,7 @@ function frame() {
   let bi = 0; for (let i = 1; i < w.length; i++) if (w[i] > w[bi]) bi = i;
   if (MAP === 'ilha') hud.setBiome(bi);
   hud.update(dt);
-  hud.drawMinimap(player.pos, player.yaw);
+  if (quality.update(dt)) hud.drawMinimap(player.pos, player.yaw);
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
