@@ -729,9 +729,10 @@ export class Player {
       }
       spec.windows.forEach(([w0, w1], wi) => {
         if (a.landed[wi] || f < w0 || f > w1) return;
+        if (spec.weapon && !this.weapon) return; // a arma saiu da mão no meio do golpe (trocou, largou, arremessou): não acerta
         this.root.updateMatrixWorld(true);
         // pontos que machucam: a arma (se for ataque de arma) ou os ossos (mão, antebraço, pé)
-        const pts = spec.weapon && this.weapon ? this.weaponPoints() : spec.bones.map((bn) => { const bo = this.bones[bn]; return bo ? bo.getWorldPosition(new THREE.Vector3()) : null; }).filter(Boolean);
+        const pts = spec.weapon ? this.weaponPoints() : (spec.bones ?? []).map((bn) => { const bo = this.bones[bn]; return bo ? bo.getWorldPosition(new THREE.Vector3()) : null; }).filter(Boolean);
         const prevPts = a.prev?.[wi];
         a.prev ??= [];
         a.prev[wi] = pts.map((p) => p.clone());
