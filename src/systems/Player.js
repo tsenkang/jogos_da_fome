@@ -12,7 +12,7 @@ const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3();
 /** Finalização com a pegada do arquivo: quanto o tridente desliza na mão (m, ao longo do cabo; negativo = para o cabo). */
 const FIN_GRIP_SLIDE = -0.17;
 // Velocidade (m/s) em que cada clipe do Mixamo foi gravado: serve para não deslizar os pés.
-const WALK_NATURAL = 1.5, RUN_NATURAL = 4.6;
+const WALK_NATURAL = 1.46, RUN_NATURAL = 4.16; // medido pelo pé de apoio (scripts/_feet.mjs)
 /** Golpes: clipe, dano, instantes do clipe (0..1) em que o golpe acerta, alcance (m) e reação de quem apanha. */
 export const ATTACKS = {
   // windows: trechos do clipe (0..1) em que o punho/cotovelo está em jogo — o golpe só acerta se a mão
@@ -111,12 +111,12 @@ const GRIP = { trident: { spin: 0, y: 0.085, z: 0.025 }, axe: { spin: 0, y: 0.08
  * Postura de cada arma (clipes do Mixamo): parado, andar nas 4 direções, correr, bloqueio, agachado.
  * `v` = velocidade (m/s) em que cada clipe de andar/correr foi gravado (para os pés não deslizarem).
  */
-const STYLES = {
+export const STYLES = {
   // Tridente: pernas dos clipes comuns (andar, de lado, para trás) e a parte de cima segurando a lança (trHold).
-  trident: { idle: 'axIdle', walk: 'walk', walkB: 'axWalkB', walkL: 'strafeL', walkR: 'strafeR', run: 'run', runB: 'axRunB', block: 'trHold', hold: 'trHold', crouch: 'crouchIdle', v: { walk: 1.5, walkB: 0.95, walkL: 1.73, walkR: 1.73, run: 4.6, runB: 1.95 } },
-  axe: { idle: 'axIdle', walk: 'axWalk', walkB: 'axWalkB', walkL: 'axWalkL', walkR: 'axWalkR', run: 'axRun', runB: 'axRunB', block: 'axBlock', blockHit: 'axBlockHit', crouch: 'axCrouchIdle', v: { walk: 1.05, walkB: 0.95, walkL: 0.97, walkR: 1.09, run: 2.54, runB: 1.95 } },
-  gsword: { idle: 'gsIdle', walk: 'gsWalk', walkB: 'gsWalkB', walkL: 'gsWalkL', walkR: 'gsWalkR', run: 'gsRun', runB: 'gsRunB', block: 'gsBlock', crouch: 'gsCrouchIdle', v: { walk: 1.11, walkB: 1.03, walkL: 1.18, walkR: 1.27, run: 4.37, runB: 2.64 } },
-  sword: { idle: 'swIdle', walk: 'swWalk', walkB: 'swWalkB', walkL: 'swWalkL', walkR: 'swWalkR', run: 'swRun', runB: 'swRunB', block: 'swBlock', blockHit: 'swBlockHit', crouch: 'swCrouchIdle', v: { walk: 1.5, walkB: 1.14, walkL: 1.09, walkR: 1.23, run: 4.15, runB: 4.39 } },
+  trident: { idle: 'axIdle', walk: 'walk', walkB: 'axWalkB', walkL: 'strafeL', walkR: 'strafeR', run: 'run', runB: 'axRunB', block: 'trHold', hold: 'trHold', crouch: 'crouchIdle', v: { walk: 1.46, walkB: 0.93, walkL: 1.6, walkR: 1.64, run: 4.16, runB: 1.74 } },
+  axe: { idle: 'axIdle', walk: 'axWalk', walkB: 'axWalkB', walkL: 'axWalkL', walkR: 'axWalkR', run: 'axRun', runB: 'axRunB', block: 'axBlock', blockHit: 'axBlockHit', crouch: 'axCrouchIdle', v: { walk: 0.94, walkB: 0.93, walkL: 0.96, walkR: 1.18, run: 2.31, runB: 1.74 } },
+  gsword: { idle: 'gsIdle', walk: 'gsWalk', walkB: 'gsWalkB', walkL: 'gsWalkL', walkR: 'gsWalkR', run: 'gsRun', runB: 'gsRunB', block: 'gsBlock', crouch: 'gsCrouchIdle', v: { walk: 1.04, walkB: 0.84, walkL: 0.94, walkR: 1.10, run: 4.09, runB: 2.37 } },
+  sword: { idle: 'swIdle', walk: 'swWalk', walkB: 'swWalkB', walkL: 'swWalkL', walkR: 'swWalkR', run: 'swRun', runB: 'swRunB', block: 'swBlock', blockHit: 'swBlockHit', crouch: 'swCrouchIdle', v: { walk: 1.35, walkB: 1.04, walkL: 0.99, walkR: 1.21, run: 3.96, runB: 4.01 } },
 };
 const STYLE_LOOPS = Object.values(STYLES).filter(Boolean).flatMap((st) => ['idle', 'walk', 'walkB', 'walkL', 'walkR', 'run', 'runB', 'crouch'].map((k) => st[k]));
 /**
@@ -1220,11 +1220,11 @@ export class Player {
     for (const n in W) { w[n] += ((tgt[n] ?? 0) - w[n]) * k; W[n].setEffectiveWeight(w[n]); }
     W.walk.timeScale = clamp(spd / WALK_NATURAL, 0.5, 2.2);
     W.run.timeScale = clamp(spd / RUN_NATURAL, 0.6, 1.8);
-    for (const [n, v] of [['sneakL', 1.1], ['sneakR', 1.1], ['strafeL', 1.73], ['strafeR', 1.73], ['strafeRunL', 4.5], ['strafeRunR', 4.5]]) if (W[n]) W[n].timeScale = clamp(spd / v, 0.5, 2);
-    if (!armed && W.axWalkB) W.axWalkB.timeScale = clamp(spd / 0.95, 0.5, 2.4);
+    for (const [n, v] of [['sneakL', 1.05], ['sneakR', 1.0], ['strafeL', 1.6], ['strafeR', 1.64], ['strafeRunL', 4.13], ['strafeRunR', 4.28]]) if (W[n]) W[n].timeScale = clamp(spd / v, 0.5, 2);
+    if (!armed && W.axWalkB) W.axWalkB.timeScale = clamp(spd / 0.93, 0.5, 2.4);
     if (armed) { // velocidades em que os clipes do pacote foram gravados (m/s)
       for (const k of ['walk', 'walkB', 'walkL', 'walkR']) if (W[ST[k]]) W[ST[k]].timeScale = clamp(spd / ST.v[k], 0.5, 2.4);
-      for (const k of ['run', 'runB']) if (W[ST[k]]) W[ST[k]].timeScale = clamp(spd / ST.v[k], 0.6, 2);
+      for (const k of ['run', 'runB']) if (W[ST[k]]) W[ST[k]].timeScale = clamp(spd / ST.v[k], 0.6, 2.8);
     }
     this.mixer.update(dt);
   }

@@ -10,7 +10,7 @@ import { Water } from './agua/world/Water.js';
 import { Environment } from './world/Environment.js';
 import { Barrier } from './systems/Barrier.js';
 import { AudioFx } from './systems/AudioFx.js';
-import { Player } from './systems/Player.js';
+import { Player, STYLES } from './systems/Player.js';
 import { Hud } from './ui/Hud.js';
 import { Bot } from './systems/Bot.js';
 import { CombatFx } from './systems/CombatFx.js';
@@ -194,7 +194,7 @@ let countdown = 6;
 player.frozen = true;
 let lastShown = -1;
 const startGames = () => { countdown = 0; player.frozen = false; bot.p.frozen = false; hud.count('QUE OS JOGOS COMECEM!'); setTimeout(() => hud.count(''), 2200); audio.cannon(); };
-window.__game = { camDist: (d) => { camDist = d; }, pickups, weaponModels, grab, water, bot, startGames, corn, player, terrain, barrier, ARENA, THREE, camera, setCam: (y, p) => { camYaw = y; camPitch = p; }, input, scene, renderer, __thr: throws };
+window.__game = { camDist: (d) => { camDist = d; }, pickups, weaponModels, grab, water, bot, startGames, corn, player, terrain, barrier, ARENA, THREE, camera, setCam: (y, p) => { camYaw = y; camPitch = p; }, input, scene, renderer, __thr: throws, STYLES };
 
 // ---------------- Laço principal ----------------
 let last = performance.now();
